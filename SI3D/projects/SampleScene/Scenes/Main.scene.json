@@ -1,5 +1,5 @@
 {
-  "format": "si3d.scene.v1",
+  "format": "se3d.scene.v1",
   "nodes": [
     {
       "name": "Environment",

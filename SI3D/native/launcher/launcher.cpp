@@ -1,9 +1,9 @@
-// SI3D launcher / splash window (M0).
+// SE3D launcher / splash window (M0).
 //
 // Responsibilities:
-//   * show a borderless animated splash ("SI3D / Super Easy 3D");
+//   * show a borderless animated splash ("SE3D / Super Easy 3D");
 //   * run a short fake "engine boot" progress;
-//   * launch the editor (SI3D.Editor.exe) and exit.
+//   * launch the editor (SE3D.Editor.exe) and exit.
 //
 // Pure Win32 + GDI+. No external dependencies.
 
@@ -20,7 +20,7 @@
 #include <cstdio>
 #include <string>
 
-#include "si3d/version.h"
+#include "se3d/version.h"
 
 #pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "shell32.lib")
@@ -132,7 +132,7 @@ void drawCube(Graphics& g, const RectF& r, float rotation, float opacity) {
 }
 
 void drawTextBlock(Graphics& g, const RectF& r, float timeSec) {
-    // "SI3D" wordmark, letter-spaced.
+    // "SE3D" wordmark, letter-spaced.
     FontFamily family(L"Segoe UI");
     Font title(&family, 54.0f, FontStyleBold, UnitPixel);
     Font sub(&family, 15.0f, FontStyleRegular, UnitPixel);
@@ -142,14 +142,15 @@ void drawTextBlock(Graphics& g, const RectF& r, float timeSec) {
     SolidBrush dimBrush(kTextDim);
     SolidBrush accentBrush(kAccent);
 
-    // Measure the pieces so "SI3D" is optically centered with the accent "3".
-    const float pad = 6.0f;
-    RectF siBox, threeBox, dBox;
-    g.MeasureString(L"SI", -1, &title, PointF(0, 0), &siBox);
+    // Measure the pieces so "SE3D" is optically centered with the accent "3".
+    // Note: "SE" then "3" then "D", because the "3" is drawn in accent colour.
+    const float pad = 1.5f;
+    RectF seBox, threeBox, dBox;
+    g.MeasureString(L"SE", -1, &title, PointF(0, 0), &seBox);
     g.MeasureString(L"3", -1, &title, PointF(0, 0), &threeBox);
     g.MeasureString(L"D", -1, &title, PointF(0, 0), &dBox);
 
-    const float totalW = siBox.Width + threeBox.Width + dBox.Width - pad * 2.0f;
+    const float totalW = seBox.Width + threeBox.Width + dBox.Width - pad * 2.0f;
     const float startX = r.X + (r.Width - totalW) * 0.5f;
     const float baselineY = r.Y + 206.0f;
 
@@ -158,8 +159,8 @@ void drawTextBlock(Graphics& g, const RectF& r, float timeSec) {
     fmt.SetLineAlignment(StringAlignmentNear);
 
     float cursor = startX;
-    g.DrawString(L"SI", -1, &title, PointF(cursor, baselineY), &fmt, &textBrush);
-    cursor += siBox.Width - pad;
+    g.DrawString(L"SE", -1, &title, PointF(cursor, baselineY), &fmt, &textBrush);
+    cursor += seBox.Width - pad;
     g.DrawString(L"3", -1, &title, PointF(cursor, baselineY), &fmt, &accentBrush);
     cursor += threeBox.Width - pad;
     g.DrawString(L"D", -1, &title, PointF(cursor, baselineY), &fmt, &textBrush);
@@ -180,8 +181,8 @@ void drawTextBlock(Graphics& g, const RectF& r, float timeSec) {
     g.DrawString(status, -1, &tiny, statusRect, &leftFmt, &dimBrush);
 
     wchar_t ver[64];
-    swprintf_s(ver, L"v%hs (%hs)", SI3D_VERSION_STRING, SI3D_VERSION_STAGE);
-    RectF verRect(r.X + r.Width - 40.0f - 160.0f, r.Y + r.Height - 46.0f, 160.0f, 20.0f);
+    swprintf_s(ver, L"%hs", SE3D_VERSION_STRING);
+    RectF verRect(r.X + r.Width - 40.0f - 200.0f, r.Y + r.Height - 46.0f, 200.0f, 20.0f);
     StringFormat rightFmt;
     rightFmt.SetAlignment(StringAlignmentFar);
     g.DrawString(ver, -1, &tiny, verRect, &rightFmt, &dimBrush);
@@ -264,11 +265,11 @@ std::wstring exeDirectory() {
 std::wstring findEditor() {
     const std::wstring base = exeDirectory();
     const wchar_t* candidates[] = {
-        L"SI3D.Editor.exe",
-        L"Editor\\SI3D.Editor.exe",
-        L"..\\editor\\SI3D.Editor\\bin\\Debug\\net9.0-windows\\SI3D.Editor.exe",
-        L"..\\editor\\SI3D.Editor\\bin\\Release\\net9.0-windows\\SI3D.Editor.exe",
-        L"..\\SI3D.Editor.exe",
+        L"SE3D.Editor.exe",
+        L"Editor\\SE3D.Editor.exe",
+        L"..\\editor\\SE3D.Editor\\bin\\Debug\\net9.0-windows\\SE3D.Editor.exe",
+        L"..\\editor\\SE3D.Editor\\bin\\Release\\net9.0-windows\\SE3D.Editor.exe",
+        L"..\\SE3D.Editor.exe",
     };
     for (const wchar_t* rel : candidates) {
         std::wstring full = base + L"\\" + rel;
@@ -291,10 +292,10 @@ void launchEditor() {
 
     if (g_app.editorPath.empty()) {
         MessageBoxW(g_app.hwnd,
-                    L"SI3D.Editor.exe was not found.\n\n"
+                    L"SE3D.Editor.exe was not found.\n\n"
                     L"Build the editor first:\n    .\\build.ps1\n\n"
                     L"or run .\\run.ps1 from the repository root.",
-                    L"SI3D", MB_OK | MB_ICONWARNING);
+                    L"SE3D", MB_OK | MB_ICONWARNING);
         DestroyWindow(g_app.hwnd);
         return;
     }
@@ -316,7 +317,7 @@ void launchEditor() {
         CloseHandle(pi.hProcess);
         DestroyWindow(g_app.hwnd);
     } else {
-        MessageBoxW(g_app.hwnd, L"Failed to start SI3D.Editor.exe.", L"SI3D",
+        MessageBoxW(g_app.hwnd, L"Failed to start SE3D.Editor.exe.", L"SE3D",
                     MB_OK | MB_ICONERROR);
         DestroyWindow(g_app.hwnd);
     }
@@ -395,7 +396,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
-    const wchar_t* className = L"SI3DSplashWindow";
+    const wchar_t* className = L"SE3DSplashWindow";
     WNDCLASSEXW wc{};
     wc.cbSize        = sizeof(wc);
     wc.style         = CS_HREDRAW | CS_VREDRAW;
@@ -416,7 +417,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     g_app.startMs = GetTickCount64();
 
     HWND hwnd = CreateWindowExW(
-        0, className, L"SI3D", WS_POPUP,
+        0, className, L"SE3D", WS_POPUP,
         x, y, kWidth, kHeight, nullptr, nullptr, hInstance, nullptr);
     if (hwnd == nullptr) {
         GdiplusShutdown(g_gdiplusToken);

@@ -6,9 +6,9 @@
 // draw calls. Keeping this separate from GL lets us unit-test the topology and
 // later swap in imported meshes without touching the render path.
 
-#include "si3d/scene.h"
+#include "se3d/scene.h"
 
-namespace si3d_gl {
+namespace se3d_gl {
 
 struct MeshVertex {
     float px, py, pz;
@@ -29,7 +29,7 @@ void buildAllMeshes();
 // Frees the mesh cache. Called when the context is destroyed.
 void releaseAllMeshes();
 
-// Returns the mesh for a si3d_mesh_kind, or nullptr for SI3D_MESH_NONE.
+// Returns the mesh for a se3d_mesh_kind, or nullptr for SE3D_MESH_NONE.
 const MeshData* getMesh(int meshKind);
 
-}  // namespace si3d_gl
+}  // namespace se3d_gl

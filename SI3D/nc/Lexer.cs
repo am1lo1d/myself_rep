@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace SI3D.Nc;
+namespace SE3D.Nc;
 
 /// <summary>Kind of a lexical token in an .nc source file.</summary>
 public enum TokenKind

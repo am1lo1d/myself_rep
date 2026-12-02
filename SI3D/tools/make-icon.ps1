@@ -1,4 +1,4 @@
-# Generates assets/icons/si3d.ico — the SI3D app icon.
+# Generates assets/icons/se3d.ico - the SE3D app icon.
 # Pure GDI+ drawing, no external tools required.
 #
 #   .\tools\make-icon.ps1
@@ -92,7 +92,7 @@ foreach ($size in $sizes) {
     $bmp.Dispose()
 }
 
-$outPath = Join-Path $iconDir 'si3d.ico'
+$outPath = Join-Path $iconDir 'se3d.ico'
 $fs = [System.IO.File]::Create($outPath)
 $bw = New-Object System.IO.BinaryWriter $fs
 

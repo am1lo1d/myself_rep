@@ -1,9 +1,10 @@
 # nc - native c
 
-**Версия спецификации: 0.2 (по патчу 0.1lc1)**
-Статус реализации: 0.2
+**Версия проекта: SE3D.01lc1**
+Язык: nc 0.2 (первый патч языка)
+Статус реализации: полностью реализовано
 
-> Единственный авторитетный документ по языку. Патчи фиксируются в
+> Единственный авторитетный документ по языку. Версии и патчи фиксируются в
 > `docs/changes.md`.
 
 ---
@@ -498,10 +499,10 @@ Player.nc
    |  Parser     AST + диагностика
    |  Generator  C#-класс NcBehaviour
    v
-Player.g.cs  ->  dotnet build  ->  Player.dll  ->  SI3D.Runtime
+Player.g.cs  ->  dotnet build  ->  Player.dll  ->  SE3D.Runtime
 ```
 
-CLI: `si3dnc build|check|tokens файл.nc`.
+CLI: `se3dnc build|check|tokens файл.nc`.
 
 ---
 

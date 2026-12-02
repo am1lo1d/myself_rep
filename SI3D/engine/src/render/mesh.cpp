@@ -10,7 +10,7 @@
 #include <cstring>
 #include <vector>
 
-namespace si3d_gl {
+namespace se3d_gl {
 namespace {
 
 constexpr float kPi = 3.14159265358979323846f;
@@ -283,8 +283,8 @@ MeshData buildTorus(int majorSegments = 32, int minorSegments = 16) {
     return toMesh(b);
 }
 
-// Mesh cache indexed by si3d_mesh_kind. Index 0 (NONE) stays null.
-MeshData g_meshes[SI3D_MESH_TORUS + 1];
+// Mesh cache indexed by se3d_mesh_kind. Index 0 (NONE) stays null.
+MeshData g_meshes[SE3D_MESH_TORUS + 1];
 bool g_built = false;
 
 }  // namespace
@@ -294,12 +294,12 @@ void buildAllMeshes() {
         return;
     }
 
-    g_meshes[SI3D_MESH_CUBE] = buildCube();
-    g_meshes[SI3D_MESH_SPHERE] = buildSphere();
-    g_meshes[SI3D_MESH_PLANE] = buildPlane();
-    g_meshes[SI3D_MESH_CYLINDER] = buildCylinder();
-    g_meshes[SI3D_MESH_CONE] = buildCone();
-    g_meshes[SI3D_MESH_TORUS] = buildTorus();
+    g_meshes[SE3D_MESH_CUBE] = buildCube();
+    g_meshes[SE3D_MESH_SPHERE] = buildSphere();
+    g_meshes[SE3D_MESH_PLANE] = buildPlane();
+    g_meshes[SE3D_MESH_CYLINDER] = buildCylinder();
+    g_meshes[SE3D_MESH_CONE] = buildCone();
+    g_meshes[SE3D_MESH_TORUS] = buildTorus();
 
     g_built = true;
 }
@@ -314,11 +314,11 @@ void releaseAllMeshes() {
 }
 
 const MeshData* getMesh(int meshKind) {
-    if (meshKind <= SI3D_MESH_NONE || meshKind > SI3D_MESH_TORUS) {
+    if (meshKind <= SE3D_MESH_NONE || meshKind > SE3D_MESH_TORUS) {
         return nullptr;
     }
     const MeshData& mesh = g_meshes[meshKind];
     return mesh.vertexCount > 0 ? &mesh : nullptr;
 }
 
-}  // namespace si3d_gl
+}  // namespace se3d_gl

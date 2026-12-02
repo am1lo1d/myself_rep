@@ -1,13 +1,23 @@
-# Изменения языка nc
+# Изменения проекта и языка nc
 
-Здесь фиксируются патчи языка. Каждый патч ссылается на исходный запрос и
-перечисляет, что поменялось в спецификации и в компиляторе.
+Здесь фиксируются версии проекта и патчи языка. Версию задаёт автор
+проекта; формат: `SE3D.<major><minor>lc<patch>`.
 
 ---
 
-## 0.2 - патч 0.1lc1
+## SE3D.01lc1 - текущая версия
 
-Реализовано по файлу `docs/changes.md` (патч 0.1lc1).
+- Название проекта: **SE3D** (Super Easy 3D).
+- Версия проекта: **SE3D.01lc1**.
+- Версия в коде: `engine/include/se3d/version.h`.
+- Версия в интерфейсе: статусбар редактора и splash-окно.
+- Версия в файле проекта: `se3d.dll` собран из `se3d.cpp`, API с префиксом
+  `se3d_`.
+- Все упоминания старого имени заменены на SE3D, файлы и папки переименованы.
+
+### Язык nc в этой версии
+
+Первый патч языка по запросу в `docs/changes.md`.
 
 ### Секции и события
 
@@ -74,7 +84,7 @@
 - `nc/CodeGenerator.cs` - генерация под новые действия, режимы `transform`,
   видимость переменных, `anim`/`sound` как пространства имён, привязки
   `main_cam` и `link`.
-- `runtime/SI3D.Runtime` - `TransformRequest`, `TransformMode`, `CoordSpace`,
+- `runtime/SE3D.Runtime` - `TransformRequest`, `TransformMode`, `CoordSpace`,
   `NcVars` с `public`/`private`, `INcHost` с вводом и камерой,
   пространства `anim`, `sound`, `time`.
 - `examples/Player.nc`, `examples/CoinCollector.nc` - переписаны под 0.2.
@@ -88,7 +98,7 @@
 
 ---
 
-## 0.1 - первая версия
+## SE3D.01 - первая версия
 
 Исходная спецификация: `settings.base`, `on_action(state.start)`,
 `transform(pos.x(100))`, `on_btn`, `on_signal`, `initc`, `use`.

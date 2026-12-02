@@ -1,10 +1,10 @@
-using SI3D.Nc;
+using SE3D.Nc;
 
-// si3dnc — command line front end for the nc language.
+// se3dnc - command line front end for the nc language.
 //
-//   si3dnc build <file.nc> [--out <file.g.cs>]
-//   si3dnc check <file.nc>
-//   si3dnc tokens <file.nc>
+//   se3dnc build <file.nc> [--out <file.g.cs>]
+//   se3dnc check <file.nc>
+//   se3dnc tokens <file.nc>
 
 // nc sources are UTF-8; make sure Russian comments and string literals survive
 // the round trip and the console can print them.
@@ -97,11 +97,11 @@ static string FormatDiagnostics(string path, NcCompileResult result)
 static void PrintUsage()
 {
     Console.WriteLine("""
-        si3dnc — the SI3D script language compiler
+        se3dnc - the SE3D script language compiler
 
         usage:
-          si3dnc build <file.nc> [--out <file.g.cs>]   compile to C#
-          si3dnc check <file.nc>                       validate only
-          si3dnc tokens <file.nc>                      dump lexer tokens
+          se3dnc build <file.nc> [--out <file.g.cs>]   compile to C#
+          se3dnc check <file.nc>                       validate only
+          se3dnc tokens <file.nc>                      dump lexer tokens
         """);
 }

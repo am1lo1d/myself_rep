@@ -1,4 +1,4 @@
-# Build (if needed) and run the SI3D launcher.
+# Build (if needed) and run the SE3D launcher.
 #
 #   .\run.ps1
 #   .\run.ps1 -Build                 always rebuild first
@@ -12,7 +12,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$exe = Join-Path $root 'bin\SI3D.exe'
+$exe = Join-Path $root 'bin\SE3D.exe'
 
 if ($Build -or -not (Test-Path $exe)) {
     & (Join-Path $root 'build.ps1')

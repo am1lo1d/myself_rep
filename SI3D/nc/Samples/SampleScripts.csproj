@@ -11,12 +11,12 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\runtime\SI3D.Runtime\SI3D.Runtime.csproj" />
+    <ProjectReference Include="..\..\runtime\SE3D.Runtime\SE3D.Runtime.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- Compile the C# generated from the .nc examples. If the generator emits
-         invalid code, this build fails — that is the contract test. -->
+         invalid code, this build fails - that is the contract test. -->
     <Compile Include="..\..\examples\*.g.cs" />
   </ItemGroup>
 

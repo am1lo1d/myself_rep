@@ -1,4 +1,4 @@
-namespace SI3D.Nc;
+namespace SE3D.Nc;
 
 public sealed record NcCompileResult(
     bool Success,

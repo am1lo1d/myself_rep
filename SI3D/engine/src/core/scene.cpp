@@ -1,10 +1,10 @@
-// SI3D scene graph implementation (M2).
+// SE3D scene graph implementation (M2).
 //
 // Kept dependency-free: a hand-written JSON reader/writer for the narrow shape
 // scenes need. That avoids adding a JSON library to the native core and keeps
 // the file format obvious to anyone opening a .json scene by hand.
 
-#include "si3d/scene.h"
+#include "se3d/scene.h"
 
 #define WIN32_LEAN_AND_MEAN
 #ifndef NOMINMAX
@@ -31,17 +31,17 @@ void setError(const char* message) {
 
 }  // namespace
 
-struct si3d_scene {
+struct se3d_scene {
     struct Node {
         int            parent = -1;
-        int            kind = SI3D_NODE_OBJECT;
+        int            kind = SE3D_NODE_OBJECT;
         bool           active = true;
         std::string    name = "GameObject";
-        si3d_transform transform{0, 0, 0, 0, 0, 0, 1, 1, 1};
-        int            mesh = SI3D_MESH_NONE;
-        si3d_material  material{0.56f, 0.72f, 0.94f, 0.0f, 0.55f, 0.0f, 1.0f};
-        si3d_light     light{SI3D_LIGHT_DIRECTIONAL, 1.0f, 0.95f, 0.85f, 1.0f, 10.0f, 30.0f};
-        si3d_camera    camera{55.0f, 0.1f, 500.0f};
+        se3d_transform transform{0, 0, 0, 0, 0, 0, 1, 1, 1};
+        int            mesh = SE3D_MESH_NONE;
+        se3d_material  material{0.56f, 0.72f, 0.94f, 0.0f, 0.55f, 0.0f, 1.0f};
+        se3d_light     light{SE3D_LIGHT_DIRECTIONAL, 1.0f, 0.95f, 0.85f, 1.0f, 10.0f, 30.0f};
+        se3d_camera    camera{55.0f, 0.1f, 500.0f};
     };
 
     std::vector<Node> nodes;
@@ -57,7 +57,7 @@ namespace {
 // access must go through the same critical section or std::vector reallocation
 // will corrupt the heap.
 struct SceneLock {
-    explicit SceneLock(si3d_scene* s) : scene(s) {
+    explicit SceneLock(se3d_scene* s) : scene(s) {
         if (scene != nullptr && scene->lockReady) {
             EnterCriticalSection(&scene->lock);
         }
@@ -70,7 +70,7 @@ struct SceneLock {
     SceneLock(const SceneLock&) = delete;
     SceneLock& operator=(const SceneLock&) = delete;
 
-    si3d_scene* scene;
+    se3d_scene* scene;
 };
 
 // --- JSON writer ------------------------------------------------------------
@@ -88,55 +88,55 @@ void appendFloat(std::string& out, float value) {
 
 const char* kindName(int kind) {
     switch (kind) {
-        case SI3D_NODE_CAMERA: return "camera";
-        case SI3D_NODE_LIGHT:  return "light";
-        case SI3D_NODE_SCRIPT: return "script";
+        case SE3D_NODE_CAMERA: return "camera";
+        case SE3D_NODE_LIGHT:  return "light";
+        case SE3D_NODE_SCRIPT: return "script";
         default:               return "object";
     }
 }
 
 const char* meshName(int mesh) {
     switch (mesh) {
-        case SI3D_MESH_CUBE:     return "cube";
-        case SI3D_MESH_SPHERE:   return "sphere";
-        case SI3D_MESH_PLANE:    return "plane";
-        case SI3D_MESH_CYLINDER: return "cylinder";
-        case SI3D_MESH_CONE:     return "cone";
-        case SI3D_MESH_TORUS:    return "torus";
+        case SE3D_MESH_CUBE:     return "cube";
+        case SE3D_MESH_SPHERE:   return "sphere";
+        case SE3D_MESH_PLANE:    return "plane";
+        case SE3D_MESH_CYLINDER: return "cylinder";
+        case SE3D_MESH_CONE:     return "cone";
+        case SE3D_MESH_TORUS:    return "torus";
         default:                 return "none";
     }
 }
 
 int meshFromName(const std::string& name) {
-    if (name == "cube")     return SI3D_MESH_CUBE;
-    if (name == "sphere")   return SI3D_MESH_SPHERE;
-    if (name == "plane")    return SI3D_MESH_PLANE;
-    if (name == "cylinder") return SI3D_MESH_CYLINDER;
-    if (name == "cone")     return SI3D_MESH_CONE;
-    if (name == "torus")    return SI3D_MESH_TORUS;
-    return SI3D_MESH_NONE;
+    if (name == "cube")     return SE3D_MESH_CUBE;
+    if (name == "sphere")   return SE3D_MESH_SPHERE;
+    if (name == "plane")    return SE3D_MESH_PLANE;
+    if (name == "cylinder") return SE3D_MESH_CYLINDER;
+    if (name == "cone")     return SE3D_MESH_CONE;
+    if (name == "torus")    return SE3D_MESH_TORUS;
+    return SE3D_MESH_NONE;
 }
 
 const char* lightName(int type) {
     switch (type) {
-        case SI3D_LIGHT_POINT: return "point";
-        case SI3D_LIGHT_SPOT:  return "spot";
+        case SE3D_LIGHT_POINT: return "point";
+        case SE3D_LIGHT_SPOT:  return "spot";
         default:               return "directional";
     }
 }
 
 int lightFromName(const std::string& name) {
-    if (name == "point") return SI3D_LIGHT_POINT;
-    if (name == "spot")  return SI3D_LIGHT_SPOT;
-    return SI3D_LIGHT_DIRECTIONAL;
+    if (name == "point") return SE3D_LIGHT_POINT;
+    if (name == "spot")  return SE3D_LIGHT_SPOT;
+    return SE3D_LIGHT_DIRECTIONAL;
 }
 
 // Appends the appearance block for one node at the given indentation.
-void writeAppearance(std::string& out, const std::string& pad, const si3d_scene::Node& node) {
-    if (node.mesh != SI3D_MESH_NONE) {
+void writeAppearance(std::string& out, const std::string& pad, const se3d_scene::Node& node) {
+    if (node.mesh != SE3D_MESH_NONE) {
         out += pad + "  \"mesh\": \"" + meshName(node.mesh) + "\",\n";
 
-        const si3d_material& m = node.material;
+        const se3d_material& m = node.material;
         out += pad + "  \"material\": {\n";
         out += pad + "    \"albedo\": [";
         appendFloat(out, m.r); out += ", ";
@@ -149,8 +149,8 @@ void writeAppearance(std::string& out, const std::string& pad, const si3d_scene:
         out += pad + "  },\n";
     }
 
-    if (node.kind == SI3D_NODE_LIGHT) {
-        const si3d_light& l = node.light;
+    if (node.kind == SE3D_NODE_LIGHT) {
+        const se3d_light& l = node.light;
         out += pad + "  \"light\": {\n";
         out += pad + "    \"type\": \"" + std::string(lightName(l.type)) + "\",\n";
         out += pad + "    \"color\": [";
@@ -163,8 +163,8 @@ void writeAppearance(std::string& out, const std::string& pad, const si3d_scene:
         out += pad + "  },\n";
     }
 
-    if (node.kind == SI3D_NODE_CAMERA) {
-        const si3d_camera& c = node.camera;
+    if (node.kind == SE3D_NODE_CAMERA) {
+        const se3d_camera& c = node.camera;
         out += pad + "  \"camera\": {\n";
         out += pad + "    \"fov\": ";        appendFloat(out, c.fov);        out += ",\n";
         out += pad + "    \"near\": ";       appendFloat(out, c.near_plane); out += ",\n";
@@ -174,10 +174,10 @@ void writeAppearance(std::string& out, const std::string& pad, const si3d_scene:
 }
 
 int kindFromName(const std::string& name) {
-    if (name == "camera") return SI3D_NODE_CAMERA;
-    if (name == "light")  return SI3D_NODE_LIGHT;
-    if (name == "script") return SI3D_NODE_SCRIPT;
-    return SI3D_NODE_OBJECT;
+    if (name == "camera") return SE3D_NODE_CAMERA;
+    if (name == "light")  return SE3D_NODE_LIGHT;
+    if (name == "script") return SE3D_NODE_SCRIPT;
+    return SE3D_NODE_OBJECT;
 }
 
 std::string escapeJson(const std::string& value) {
@@ -441,7 +441,7 @@ std::string readString(const JsonValue* value, const char* fallback) {
     return value->text;
 }
 
-void readTransform(const JsonValue* object, si3d_transform& t) {
+void readTransform(const JsonValue* object, se3d_transform& t) {
     const JsonValue* tr = object != nullptr ? findKey(*object, "transform") : nullptr;
     if (tr == nullptr || tr->type != JsonValue::Object) {
         return;
@@ -463,15 +463,15 @@ void readTransform(const JsonValue* object, si3d_transform& t) {
 }
 
 // Reads mesh / material / light / camera from a node object.
-void readAppearance(si3d_scene* scene, int index, const JsonValue& object) {
+void readAppearance(se3d_scene* scene, int index, const JsonValue& object) {
     const JsonValue* mesh = findKey(object, "mesh");
     if (mesh != nullptr && mesh->type == JsonValue::String) {
-        si3d_scene_set_mesh(scene, index, meshFromName(mesh->text));
+        se3d_scene_set_mesh(scene, index, meshFromName(mesh->text));
     }
 
     const JsonValue* material = findKey(object, "material");
     if (material != nullptr && material->type == JsonValue::Object) {
-        si3d_material m{0.56f, 0.72f, 0.94f, 0.0f, 0.55f, 0.0f, 1.0f};
+        se3d_material m{0.56f, 0.72f, 0.94f, 0.0f, 0.55f, 0.0f, 1.0f};
         const JsonValue* albedo = findKey(*material, "albedo");
         m.r = readComponent(albedo, 0, m.r);
         m.g = readComponent(albedo, 1, m.g);
@@ -489,12 +489,12 @@ void readAppearance(si3d_scene* scene, int index, const JsonValue& object) {
         const JsonValue* opacity = findKey(*material, "opacity");
         if (opacity && opacity->type == JsonValue::Number) m.opacity = static_cast<float>(opacity->number);
 
-        si3d_scene_set_material(scene, index, &m);
+        se3d_scene_set_material(scene, index, &m);
     }
 
     const JsonValue* light = findKey(object, "light");
     if (light != nullptr && light->type == JsonValue::Object) {
-        si3d_light l{SI3D_LIGHT_DIRECTIONAL, 1.0f, 0.95f, 0.85f, 1.0f, 10.0f, 30.0f};
+        se3d_light l{SE3D_LIGHT_DIRECTIONAL, 1.0f, 0.95f, 0.85f, 1.0f, 10.0f, 30.0f};
         l.type = lightFromName(readString(findKey(*light, "type"), "directional"));
 
         const JsonValue* color = findKey(*light, "color");
@@ -511,12 +511,12 @@ void readAppearance(si3d_scene* scene, int index, const JsonValue& object) {
         const JsonValue* spot = findKey(*light, "spot_angle");
         if (spot && spot->type == JsonValue::Number) l.spot_angle = static_cast<float>(spot->number);
 
-        si3d_scene_set_light(scene, index, &l);
+        se3d_scene_set_light(scene, index, &l);
     }
 
     const JsonValue* camera = findKey(object, "camera");
     if (camera != nullptr && camera->type == JsonValue::Object) {
-        si3d_camera c{55.0f, 0.1f, 500.0f};
+        se3d_camera c{55.0f, 0.1f, 500.0f};
 
         const JsonValue* fov = findKey(*camera, "fov");
         if (fov && fov->type == JsonValue::Number) c.fov = static_cast<float>(fov->number);
@@ -527,28 +527,28 @@ void readAppearance(si3d_scene* scene, int index, const JsonValue& object) {
         const JsonValue* farPlane = findKey(*camera, "far");
         if (farPlane && farPlane->type == JsonValue::Number) c.far_plane = static_cast<float>(farPlane->number);
 
-        si3d_scene_set_camera(scene, index, &c);
+        se3d_scene_set_camera(scene, index, &c);
     }
 }
 
 // Recursive node import. Returns the index of the created node.
-int importNode(si3d_scene* scene, const JsonValue& object, int parent) {
+int importNode(se3d_scene* scene, const JsonValue& object, int parent) {
     const std::string name = readString(findKey(object, "name"), "GameObject");
     const std::string kindText = readString(findKey(object, "kind"), "object");
-    const int index = si3d_scene_add_node(scene, parent, name.c_str(),
-                                          static_cast<si3d_node_kind>(kindFromName(kindText)));
+    const int index = se3d_scene_add_node(scene, parent, name.c_str(),
+                                          static_cast<se3d_node_kind>(kindFromName(kindText)));
     if (index < 0) {
         return index;
     }
 
-    si3d_transform t{0, 0, 0, 0, 0, 0, 1, 1, 1};
+    se3d_transform t{0, 0, 0, 0, 0, 0, 1, 1, 1};
     readTransform(&object, t);
-    si3d_scene_set_transform(scene, index, &t);
+    se3d_scene_set_transform(scene, index, &t);
     readAppearance(scene, index, object);
 
     const JsonValue* active = findKey(object, "active");
     if (active != nullptr && active->type == JsonValue::Bool) {
-        si3d_scene_set_active(scene, index, active->boolean ? 1 : 0);
+        se3d_scene_set_active(scene, index, active->boolean ? 1 : 0);
     }
 
     const JsonValue* children = findKey(object, "children");
@@ -567,14 +567,14 @@ int importNode(si3d_scene* scene, const JsonValue& object, int parent) {
 
 extern "C" {
 
-si3d_scene* si3d_scene_create(void) {
-    auto* scene = new si3d_scene();
+se3d_scene* se3d_scene_create(void) {
+    auto* scene = new se3d_scene();
     InitializeCriticalSection(&scene->lock);
     scene->lockReady = true;
     return scene;
 }
 
-void si3d_scene_destroy(si3d_scene* scene) {
+void se3d_scene_destroy(se3d_scene* scene) {
     if (scene == nullptr) {
         return;
     }
@@ -584,7 +584,7 @@ void si3d_scene_destroy(si3d_scene* scene) {
     delete scene;
 }
 
-void si3d_scene_clear(si3d_scene* scene) {
+void se3d_scene_clear(se3d_scene* scene) {
     if (scene == nullptr) {
         return;
     }
@@ -593,7 +593,7 @@ void si3d_scene_clear(si3d_scene* scene) {
     scene->selection = -1;
 }
 
-int si3d_scene_add_node(si3d_scene* scene, int parent, const char* name, si3d_node_kind kind) {
+int se3d_scene_add_node(se3d_scene* scene, int parent, const char* name, se3d_node_kind kind) {
     if (scene == nullptr) {
         return -1;
     }
@@ -603,7 +603,7 @@ int si3d_scene_add_node(si3d_scene* scene, int parent, const char* name, si3d_no
         return -1;
     }
 
-    si3d_scene::Node node;
+    se3d_scene::Node node;
     node.parent = parent;
     node.kind = static_cast<int>(kind);
     node.name = (name != nullptr && name[0] != '\0') ? name : "GameObject";
@@ -612,7 +612,7 @@ int si3d_scene_add_node(si3d_scene* scene, int parent, const char* name, si3d_no
     return static_cast<int>(scene->nodes.size()) - 1;
 }
 
-int si3d_scene_node_count(si3d_scene* scene) {
+int se3d_scene_node_count(se3d_scene* scene) {
     if (scene == nullptr) {
         return 0;
     }
@@ -620,7 +620,7 @@ int si3d_scene_node_count(si3d_scene* scene) {
     return static_cast<int>(scene->nodes.size());
 }
 
-int si3d_scene_node_parent(si3d_scene* scene, int index) {
+int se3d_scene_node_parent(se3d_scene* scene, int index) {
     if (scene == nullptr) {
         return -1;
     }
@@ -631,18 +631,18 @@ int si3d_scene_node_parent(si3d_scene* scene, int index) {
     return scene->nodes[index].parent;
 }
 
-int si3d_scene_node_kind(si3d_scene* scene, int index) {
+int se3d_scene_node_kind(se3d_scene* scene, int index) {
     if (scene == nullptr) {
-        return SI3D_NODE_OBJECT;
+        return SE3D_NODE_OBJECT;
     }
     SceneLock lock(scene);
     if (index < 0 || index >= static_cast<int>(scene->nodes.size())) {
-        return SI3D_NODE_OBJECT;
+        return SE3D_NODE_OBJECT;
     }
     return scene->nodes[index].kind;
 }
 
-int si3d_scene_node_active(si3d_scene* scene, int index) {
+int se3d_scene_node_active(se3d_scene* scene, int index) {
     if (scene == nullptr) {
         return 0;
     }
@@ -653,7 +653,7 @@ int si3d_scene_node_active(si3d_scene* scene, int index) {
     return scene->nodes[index].active ? 1 : 0;
 }
 
-void si3d_scene_set_active(si3d_scene* scene, int index, int active) {
+void se3d_scene_set_active(se3d_scene* scene, int index, int active) {
     if (scene == nullptr) {
         return;
     }
@@ -664,7 +664,7 @@ void si3d_scene_set_active(si3d_scene* scene, int index, int active) {
     scene->nodes[index].active = active != 0;
 }
 
-const char* si3d_scene_node_name(si3d_scene* scene, int index) {
+const char* se3d_scene_node_name(se3d_scene* scene, int index) {
     if (scene == nullptr) {
         return "";
     }
@@ -676,7 +676,7 @@ const char* si3d_scene_node_name(si3d_scene* scene, int index) {
     return g_nameBuffer;
 }
 
-void si3d_scene_set_name(si3d_scene* scene, int index, const char* name) {
+void se3d_scene_set_name(se3d_scene* scene, int index, const char* name) {
     if (scene == nullptr) {
         return;
     }
@@ -687,23 +687,23 @@ void si3d_scene_set_name(si3d_scene* scene, int index, const char* name) {
     scene->nodes[index].name = (name != nullptr && name[0] != '\0') ? name : "GameObject";
 }
 
-void si3d_scene_get_transform(si3d_scene* scene, int index, si3d_transform* out) {
+void se3d_scene_get_transform(se3d_scene* scene, int index, se3d_transform* out) {
     if (out == nullptr) {
         return;
     }
     if (scene == nullptr) {
-        *out = si3d_transform{0, 0, 0, 0, 0, 0, 1, 1, 1};
+        *out = se3d_transform{0, 0, 0, 0, 0, 0, 1, 1, 1};
         return;
     }
     SceneLock lock(scene);
     if (index < 0 || index >= static_cast<int>(scene->nodes.size())) {
-        *out = si3d_transform{0, 0, 0, 0, 0, 0, 1, 1, 1};
+        *out = se3d_transform{0, 0, 0, 0, 0, 0, 1, 1, 1};
         return;
     }
     *out = scene->nodes[index].transform;
 }
 
-void si3d_scene_set_transform(si3d_scene* scene, int index, const si3d_transform* t) {
+void se3d_scene_set_transform(se3d_scene* scene, int index, const se3d_transform* t) {
     if (scene == nullptr || t == nullptr) {
         return;
     }
@@ -714,7 +714,7 @@ void si3d_scene_set_transform(si3d_scene* scene, int index, const si3d_transform
     scene->nodes[index].transform = *t;
 }
 
-void si3d_scene_set_selection(si3d_scene* scene, int index) {
+void se3d_scene_set_selection(se3d_scene* scene, int index) {
     if (scene == nullptr) {
         return;
     }
@@ -722,7 +722,7 @@ void si3d_scene_set_selection(si3d_scene* scene, int index) {
     scene->selection = (index >= 0 && index < static_cast<int>(scene->nodes.size())) ? index : -1;
 }
 
-int si3d_scene_selection(si3d_scene* scene) {
+int se3d_scene_selection(se3d_scene* scene) {
     if (scene == nullptr) {
         return -1;
     }
@@ -732,7 +732,7 @@ int si3d_scene_selection(si3d_scene* scene) {
 
 // --- appearance -------------------------------------------------------------
 
-void si3d_scene_set_mesh(si3d_scene* scene, int index, int mesh) {
+void se3d_scene_set_mesh(se3d_scene* scene, int index, int mesh) {
     if (scene == nullptr) {
         return;
     }
@@ -743,18 +743,18 @@ void si3d_scene_set_mesh(si3d_scene* scene, int index, int mesh) {
     scene->nodes[index].mesh = mesh;
 }
 
-int si3d_scene_get_mesh(si3d_scene* scene, int index) {
+int se3d_scene_get_mesh(se3d_scene* scene, int index) {
     if (scene == nullptr) {
-        return SI3D_MESH_NONE;
+        return SE3D_MESH_NONE;
     }
     SceneLock lock(scene);
     if (index < 0 || index >= static_cast<int>(scene->nodes.size())) {
-        return SI3D_MESH_NONE;
+        return SE3D_MESH_NONE;
     }
     return scene->nodes[index].mesh;
 }
 
-void si3d_scene_set_material(si3d_scene* scene, int index, const si3d_material* m) {
+void se3d_scene_set_material(se3d_scene* scene, int index, const se3d_material* m) {
     if (scene == nullptr || m == nullptr) {
         return;
     }
@@ -765,23 +765,23 @@ void si3d_scene_set_material(si3d_scene* scene, int index, const si3d_material* 
     scene->nodes[index].material = *m;
 }
 
-void si3d_scene_get_material(si3d_scene* scene, int index, si3d_material* out) {
+void se3d_scene_get_material(se3d_scene* scene, int index, se3d_material* out) {
     if (out == nullptr) {
         return;
     }
     if (scene == nullptr) {
-        *out = si3d_material{0.56f, 0.72f, 0.94f, 0.0f, 0.55f, 0.0f, 1.0f};
+        *out = se3d_material{0.56f, 0.72f, 0.94f, 0.0f, 0.55f, 0.0f, 1.0f};
         return;
     }
     SceneLock lock(scene);
     if (index < 0 || index >= static_cast<int>(scene->nodes.size())) {
-        *out = si3d_material{0.56f, 0.72f, 0.94f, 0.0f, 0.55f, 0.0f, 1.0f};
+        *out = se3d_material{0.56f, 0.72f, 0.94f, 0.0f, 0.55f, 0.0f, 1.0f};
         return;
     }
     *out = scene->nodes[index].material;
 }
 
-void si3d_scene_set_light(si3d_scene* scene, int index, const si3d_light* l) {
+void se3d_scene_set_light(se3d_scene* scene, int index, const se3d_light* l) {
     if (scene == nullptr || l == nullptr) {
         return;
     }
@@ -792,23 +792,23 @@ void si3d_scene_set_light(si3d_scene* scene, int index, const si3d_light* l) {
     scene->nodes[index].light = *l;
 }
 
-void si3d_scene_get_light(si3d_scene* scene, int index, si3d_light* out) {
+void se3d_scene_get_light(se3d_scene* scene, int index, se3d_light* out) {
     if (out == nullptr) {
         return;
     }
     if (scene == nullptr) {
-        *out = si3d_light{SI3D_LIGHT_DIRECTIONAL, 1.0f, 0.95f, 0.85f, 1.0f, 10.0f, 30.0f};
+        *out = se3d_light{SE3D_LIGHT_DIRECTIONAL, 1.0f, 0.95f, 0.85f, 1.0f, 10.0f, 30.0f};
         return;
     }
     SceneLock lock(scene);
     if (index < 0 || index >= static_cast<int>(scene->nodes.size())) {
-        *out = si3d_light{SI3D_LIGHT_DIRECTIONAL, 1.0f, 0.95f, 0.85f, 1.0f, 10.0f, 30.0f};
+        *out = se3d_light{SE3D_LIGHT_DIRECTIONAL, 1.0f, 0.95f, 0.85f, 1.0f, 10.0f, 30.0f};
         return;
     }
     *out = scene->nodes[index].light;
 }
 
-void si3d_scene_set_camera(si3d_scene* scene, int index, const si3d_camera* c) {
+void se3d_scene_set_camera(se3d_scene* scene, int index, const se3d_camera* c) {
     if (scene == nullptr || c == nullptr) {
         return;
     }
@@ -819,17 +819,17 @@ void si3d_scene_set_camera(si3d_scene* scene, int index, const si3d_camera* c) {
     scene->nodes[index].camera = *c;
 }
 
-void si3d_scene_get_camera(si3d_scene* scene, int index, si3d_camera* out) {
+void se3d_scene_get_camera(se3d_scene* scene, int index, se3d_camera* out) {
     if (out == nullptr) {
         return;
     }
     if (scene == nullptr) {
-        *out = si3d_camera{55.0f, 0.1f, 500.0f};
+        *out = se3d_camera{55.0f, 0.1f, 500.0f};
         return;
     }
     SceneLock lock(scene);
     if (index < 0 || index >= static_cast<int>(scene->nodes.size())) {
-        *out = si3d_camera{55.0f, 0.1f, 500.0f};
+        *out = se3d_camera{55.0f, 0.1f, 500.0f};
         return;
     }
     *out = scene->nodes[index].camera;
@@ -839,7 +839,7 @@ namespace {
 
 // Collects the node and all its descendants. Erasing is done from the highest
 // index down, which keeps lower indices stable while we delete.
-void collectSubtree(const std::vector<si3d_scene::Node>& nodes, int root,
+void collectSubtree(const std::vector<se3d_scene::Node>& nodes, int root,
                     std::vector<int>& out) {
     out.push_back(root);
     for (int i = 0; i < static_cast<int>(nodes.size()); ++i) {
@@ -851,7 +851,7 @@ void collectSubtree(const std::vector<si3d_scene::Node>& nodes, int root,
 
 }  // namespace
 
-int si3d_scene_remove_node(si3d_scene* scene, int index) {
+int se3d_scene_remove_node(se3d_scene* scene, int index) {
     if (scene == nullptr) {
         return 0;
     }
@@ -878,7 +878,7 @@ int si3d_scene_remove_node(si3d_scene* scene, int index) {
     return static_cast<int>(victims.size());
 }
 
-int si3d_scene_save(si3d_scene* scene, const char* utf8Path) {
+int se3d_scene_save(se3d_scene* scene, const char* utf8Path) {
     if (scene == nullptr || utf8Path == nullptr) {
         setError("scene_save: invalid argument");
         return -1;
@@ -886,7 +886,7 @@ int si3d_scene_save(si3d_scene* scene, const char* utf8Path) {
 
     SceneLock lock(scene);
 
-    std::string out = "{\n  \"format\": \"si3d.scene.v1\",\n  \"nodes\": [\n";
+    std::string out = "{\n  \"format\": \"se3d.scene.v1\",\n  \"nodes\": [\n";
 
     // Serialize as a tree: walk roots, emit children recursively.
     std::function<void(int, int)> writeNode = [&](int index, int indent) {
@@ -901,7 +901,7 @@ int si3d_scene_save(si3d_scene* scene, const char* utf8Path) {
         }
 
         // Inline the transform with the right indentation level.
-        si3d_transform t = node.transform;
+        se3d_transform t = node.transform;
         out += pad + "  \"transform\": {\n";
         out += pad + "    \"position\": [";
         appendFloat(out, t.px); out += ", ";
@@ -918,9 +918,9 @@ int si3d_scene_save(si3d_scene* scene, const char* utf8Path) {
         out += pad + "  }";
 
         const bool hasAppearance =
-            node.mesh != SI3D_MESH_NONE ||
-            node.kind == SI3D_NODE_LIGHT ||
-            node.kind == SI3D_NODE_CAMERA;
+            node.mesh != SE3D_MESH_NONE ||
+            node.kind == SE3D_NODE_LIGHT ||
+            node.kind == SE3D_NODE_CAMERA;
 
         if (hasAppearance) {
             out += ",\n";
@@ -986,7 +986,7 @@ int si3d_scene_save(si3d_scene* scene, const char* utf8Path) {
     return 0;
 }
 
-int si3d_scene_load(si3d_scene* scene, const char* utf8Path) {
+int se3d_scene_load(se3d_scene* scene, const char* utf8Path) {
     if (scene == nullptr || utf8Path == nullptr) {
         setError("scene_load: invalid argument");
         return -1;
@@ -1029,11 +1029,11 @@ int si3d_scene_load(si3d_scene* scene, const char* utf8Path) {
     return 0;
 }
 
-const char* si3d_scene_error(void) {
+const char* se3d_scene_error(void) {
     return g_error;
 }
 
-int si3d_scene_copy_nodes(si3d_scene* scene, si3d_node_snapshot* out, int capacity) {
+int se3d_scene_copy_nodes(se3d_scene* scene, se3d_node_snapshot* out, int capacity) {
     if (scene == nullptr || out == nullptr || capacity <= 0) {
         return 0;
     }

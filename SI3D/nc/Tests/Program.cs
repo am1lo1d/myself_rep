@@ -1,6 +1,6 @@
-using SI3D.Nc;
+using SE3D.Nc;
 
-namespace SI3D.Nc.Tests;
+namespace SE3D.Nc.Tests;
 
 /// <summary>
 /// Self-checking test runner for the nc 0.2 language.

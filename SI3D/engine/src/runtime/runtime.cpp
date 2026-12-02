@@ -1,4 +1,4 @@
-// SI3D play-mode runtime (M4).
+// SE3D play-mode runtime (M4).
 //
 // Design
 // ------
@@ -11,7 +11,7 @@
 // * Physics is deliberately simple (capsule-vs-ground + AABBs). A real solver
 //   replaces it without changing this API.
 
-#include "si3d/runtime.h"
+#include "se3d/runtime.h"
 
 #define WIN32_LEAN_AND_MEAN
 #ifndef NOMINMAX
@@ -43,8 +43,8 @@ bool keyDown(const unsigned char* keys, int key) {
 
 }  // namespace
 
-struct si3d_runtime {
-    si3d_scene* scene = nullptr;
+struct se3d_runtime {
+    se3d_scene* scene = nullptr;
 
     std::atomic<bool> playing{false};
     std::atomic<bool> paused{false};
@@ -67,7 +67,7 @@ struct si3d_runtime {
 
     // --- state snapshot for restore ---------------------------------------
     struct SavedNode {
-        si3d_transform transform;
+        se3d_transform transform;
         bool           active;
     };
     std::vector<SavedNode> saved;
@@ -78,29 +78,29 @@ struct si3d_runtime {
 namespace {
 
 struct RuntimeLock {
-    explicit RuntimeLock(si3d_runtime* r) : rt(r) { EnterCriticalSection(&rt->inputLock); }
+    explicit RuntimeLock(se3d_runtime* r) : rt(r) { EnterCriticalSection(&rt->inputLock); }
     ~RuntimeLock() { LeaveCriticalSection(&rt->inputLock); }
-    si3d_runtime* rt;
+    se3d_runtime* rt;
 };
 
 // --- snapshot ---------------------------------------------------------------
 
-void captureState(si3d_runtime* rt) {
+void captureState(se3d_runtime* rt) {
     rt->saved.clear();
-    const int count = si3d_scene_node_count(rt->scene);
+    const int count = se3d_scene_node_count(rt->scene);
     rt->saved.resize(static_cast<size_t>(count));
 
     for (int i = 0; i < count; ++i) {
-        si3d_scene_get_transform(rt->scene, i, &rt->saved[i].transform);
-        rt->saved[i].active = si3d_scene_node_active(rt->scene, i) != 0;
+        se3d_scene_get_transform(rt->scene, i, &rt->saved[i].transform);
+        rt->saved[i].active = se3d_scene_node_active(rt->scene, i) != 0;
     }
 }
 
-void restoreState(si3d_runtime* rt) {
+void restoreState(se3d_runtime* rt) {
     for (size_t i = 0; i < rt->saved.size(); ++i) {
         const int index = static_cast<int>(i);
-        si3d_scene_set_transform(rt->scene, index, &rt->saved[i].transform);
-        si3d_scene_set_active(rt->scene, index, rt->saved[i].active ? 1 : 0);
+        se3d_scene_set_transform(rt->scene, index, &rt->saved[i].transform);
+        se3d_scene_set_active(rt->scene, index, rt->saved[i].active ? 1 : 0);
     }
     rt->velocityY = 0.0f;
     rt->playerGrounded = false;
@@ -114,13 +114,13 @@ float clampf(float v, float lo, float hi) {
 
 // Ground height under the player: meshes with a plane are ground at y=0.
 // This is intentionally simple; a real collider pass replaces it later.
-float groundHeightAt(const std::vector<si3d_node_snapshot>& nodes, float x, float z) {
+float groundHeightAt(const std::vector<se3d_node_snapshot>& nodes, float x, float z) {
     (void)x;
     (void)z;
     float height = 0.0f;
 
     for (const auto& node : nodes) {
-        if (!node.active || node.mesh != SI3D_MESH_PLANE) {
+        if (!node.active || node.mesh != SE3D_MESH_PLANE) {
             continue;
         }
 
@@ -135,22 +135,22 @@ float groundHeightAt(const std::vector<si3d_node_snapshot>& nodes, float x, floa
 
 // --- simulation step --------------------------------------------------------
 
-void simulate(si3d_runtime* rt, float dt) {
-    const int count = si3d_scene_node_count(rt->scene);
+void simulate(se3d_runtime* rt, float dt) {
+    const int count = se3d_scene_node_count(rt->scene);
     if (count <= 0) {
         return;
     }
 
-    std::vector<si3d_node_snapshot> nodes(static_cast<size_t>(count));
-    const int copied = si3d_scene_copy_nodes(rt->scene, nodes.data(), count);
+    std::vector<se3d_node_snapshot> nodes(static_cast<size_t>(count));
+    const int copied = se3d_scene_copy_nodes(rt->scene, nodes.data(), count);
 
     const int playerIndex = rt->player.load();
     if (playerIndex < 0 || playerIndex >= copied) {
         return;
     }
 
-    si3d_transform transform{};
-    si3d_scene_get_transform(rt->scene, playerIndex, &transform);
+    se3d_transform transform{};
+    se3d_scene_get_transform(rt->scene, playerIndex, &transform);
 
     // --- read input --------------------------------------------------------
     unsigned char pressed[256];
@@ -225,10 +225,10 @@ void simulate(si3d_runtime* rt, float dt) {
     (void)kPlayerHeight;
     (void)rt->lastYaw;
 
-    si3d_scene_set_transform(rt->scene, playerIndex, &transform);
+    se3d_scene_set_transform(rt->scene, playerIndex, &transform);
 }
 
-void runtimeThread(si3d_runtime* rt) {
+void runtimeThread(se3d_runtime* rt) {
     // Ask Windows for a 1 ms timer so the fixed step is not quantised to ~16 ms.
     timeBeginPeriod(1);
 
@@ -272,12 +272,12 @@ void runtimeThread(si3d_runtime* rt) {
 
 extern "C" {
 
-si3d_runtime* si3d_runtime_create(si3d_scene* scene) {
+se3d_runtime* se3d_runtime_create(se3d_scene* scene) {
     if (scene == nullptr) {
         return nullptr;
     }
 
-    auto* rt = new si3d_runtime();
+    auto* rt = new se3d_runtime();
     rt->scene = scene;
     InitializeCriticalSection(&rt->inputLock);
 
@@ -287,7 +287,7 @@ si3d_runtime* si3d_runtime_create(si3d_scene* scene) {
     return rt;
 }
 
-void si3d_runtime_destroy(si3d_runtime* rt) {
+void se3d_runtime_destroy(se3d_runtime* rt) {
     if (rt == nullptr) {
         return;
     }
@@ -306,7 +306,7 @@ void si3d_runtime_destroy(si3d_runtime* rt) {
     delete rt;
 }
 
-void si3d_runtime_start(si3d_runtime* rt) {
+void se3d_runtime_start(se3d_runtime* rt) {
     if (rt == nullptr || rt->playing.load()) {
         return;
     }
@@ -318,7 +318,7 @@ void si3d_runtime_start(si3d_runtime* rt) {
     rt->paused = false;
 }
 
-void si3d_runtime_stop(si3d_runtime* rt) {
+void se3d_runtime_stop(se3d_runtime* rt) {
     if (rt == nullptr || !rt->playing.load()) {
         return;
     }
@@ -328,48 +328,48 @@ void si3d_runtime_stop(si3d_runtime* rt) {
     rt->paused = false;
 }
 
-int si3d_runtime_is_playing(si3d_runtime* rt) {
+int se3d_runtime_is_playing(se3d_runtime* rt) {
     return rt != nullptr && rt->playing.load() ? 1 : 0;
 }
 
-void si3d_runtime_set_paused(si3d_runtime* rt, int paused) {
+void se3d_runtime_set_paused(se3d_runtime* rt, int paused) {
     if (rt != nullptr) {
         rt->paused = paused != 0;
     }
 }
 
-int si3d_runtime_is_paused(si3d_runtime* rt) {
+int se3d_runtime_is_paused(se3d_runtime* rt) {
     return rt != nullptr && rt->paused.load() ? 1 : 0;
 }
 
-void si3d_runtime_step(si3d_runtime* rt) {
+void se3d_runtime_step(se3d_runtime* rt) {
     if (rt != nullptr && rt->playing.load()) {
         simulate(rt, kFixedStep);
     }
 }
 
-void si3d_runtime_set_player(si3d_runtime* rt, int nodeIndex) {
+void se3d_runtime_set_player(se3d_runtime* rt, int nodeIndex) {
     if (rt != nullptr) {
         rt->player = nodeIndex;
         rt->velocityY = 0.0f;
     }
 }
 
-int si3d_runtime_player(si3d_runtime* rt) {
+int se3d_runtime_player(se3d_runtime* rt) {
     return rt != nullptr ? rt->player.load() : -1;
 }
 
-void si3d_runtime_set_gravity(si3d_runtime* rt, float gravity) {
+void se3d_runtime_set_gravity(se3d_runtime* rt, float gravity) {
     if (rt != nullptr) {
         rt->gravity = gravity;
     }
 }
 
-float si3d_runtime_gravity(si3d_runtime* rt) {
+float se3d_runtime_gravity(se3d_runtime* rt) {
     return rt != nullptr ? rt->gravity.load() : 0.0f;
 }
 
-void si3d_runtime_key(si3d_runtime* rt, int key, int down) {
+void se3d_runtime_key(se3d_runtime* rt, int key, int down) {
     if (rt == nullptr || key < 0 || key >= 256) {
         return;
     }
@@ -390,7 +390,7 @@ void si3d_runtime_key(si3d_runtime* rt, int key, int down) {
     }
 }
 
-int si3d_runtime_key_down(si3d_runtime* rt, int key) {
+int se3d_runtime_key_down(se3d_runtime* rt, int key) {
     if (rt == nullptr || key < 0 || key >= 256) {
         return 0;
     }
@@ -398,7 +398,7 @@ int si3d_runtime_key_down(si3d_runtime* rt, int key) {
     return rt->keysDown[key] != 0 ? 1 : 0;
 }
 
-int si3d_runtime_key_pressed(si3d_runtime* rt, int key) {
+int se3d_runtime_key_pressed(se3d_runtime* rt, int key) {
     if (rt == nullptr || key < 0 || key >= 256) {
         return 0;
     }
@@ -406,7 +406,7 @@ int si3d_runtime_key_pressed(si3d_runtime* rt, int key) {
     return rt->keysPressed[key] != 0 ? 1 : 0;
 }
 
-int si3d_runtime_key_released(si3d_runtime* rt, int key) {
+int se3d_runtime_key_released(se3d_runtime* rt, int key) {
     if (rt == nullptr || key < 0 || key >= 256) {
         return 0;
     }
@@ -414,7 +414,7 @@ int si3d_runtime_key_released(si3d_runtime* rt, int key) {
     return rt->keysReleased[key] != 0 ? 1 : 0;
 }
 
-void si3d_runtime_clear_input(si3d_runtime* rt) {
+void se3d_runtime_clear_input(se3d_runtime* rt) {
     if (rt == nullptr) {
         return;
     }
@@ -426,27 +426,27 @@ void si3d_runtime_clear_input(si3d_runtime* rt) {
     }
 }
 
-int si3d_runtime_body_count(si3d_runtime* rt) {
+int se3d_runtime_body_count(se3d_runtime* rt) {
     if (rt == nullptr || rt->scene == nullptr) {
         return 0;
     }
 
     // Bodies = nodes that carry a mesh, i.e. things the sim could collide with.
-    const int count = si3d_scene_node_count(rt->scene);
+    const int count = se3d_scene_node_count(rt->scene);
     int bodies = 0;
     for (int i = 0; i < count; ++i) {
-        if (si3d_scene_get_mesh(rt->scene, i) != SI3D_MESH_NONE) {
+        if (se3d_scene_get_mesh(rt->scene, i) != SE3D_MESH_NONE) {
             ++bodies;
         }
     }
     return bodies;
 }
 
-float si3d_runtime_step_ms(si3d_runtime* rt) {
+float se3d_runtime_step_ms(se3d_runtime* rt) {
     return rt != nullptr ? rt->stepMs.load() : 0.0f;
 }
 
-int si3d_runtime_grounded(si3d_runtime* rt, int nodeIndex) {
+int se3d_runtime_grounded(se3d_runtime* rt, int nodeIndex) {
     if (rt == nullptr || nodeIndex != rt->player.load()) {
         return 0;
     }

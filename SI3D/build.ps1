@@ -1,6 +1,6 @@
-# SI3D build script.
+# SE3D build script.
 #
-#   .\build.ps1                 build native (si3d.dll + SI3D.exe), editor, nc
+#   .\build.ps1                 build native (se3d.dll + SE3D.exe), editor, nc
 #   .\build.ps1 -Target native  native only
 #   .\build.ps1 -Target editor  editor only
 #   .\build.ps1 -Target nc      nc compiler + samples only
@@ -26,9 +26,9 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $binDir = Join-Path $root 'bin'
 $buildDir = Join-Path $root 'build'
-$editorProj = Join-Path $root 'editor\SI3D.Editor\SI3D.Editor.csproj'
-$ncProj = Join-Path $root 'nc\si3dnc.csproj'
-$ncTests = Join-Path $root 'nc\Tests\si3dnc-tests.csproj'
+$editorProj = Join-Path $root 'editor\SE3D.Editor\SE3D.Editor.csproj'
+$ncProj = Join-Path $root 'nc\se3dnc.csproj'
+$ncTests = Join-Path $root 'nc\Tests\se3dnc-tests.csproj'
 $ncSamples = Join-Path $root 'nc\Samples\SampleScripts.csproj'
 
 function Write-Step([string]$text) {
@@ -67,8 +67,8 @@ function Invoke-InVsShell([scriptblock]$script) {
 if ($Clean) {
     Write-Step "Cleaning build output"
     if (Test-Path $buildDir) { Remove-Item -Recurse -Force $buildDir }
-    $editorBin = Join-Path $root 'editor\SI3D.Editor\bin'
-    $editorObj = Join-Path $root 'editor\SI3D.Editor\obj'
+    $editorBin = Join-Path $root 'editor\SE3D.Editor\bin'
+    $editorObj = Join-Path $root 'editor\SE3D.Editor\obj'
     if (Test-Path $editorBin) { Remove-Item -Recurse -Force $editorBin }
     if (Test-Path $editorObj) { Remove-Item -Recurse -Force $editorObj }
 }
@@ -94,14 +94,14 @@ if ($Target -in @('all', 'editor')) {
     dotnet build $editorProj -c $dotnetConfig -v minimal
     if ($LASTEXITCODE -ne 0) { throw "Editor build failed" }
 
-    # Publish editor next to the launcher so SI3D.exe finds it.
+    # Publish editor next to the launcher so SE3D.exe finds it.
     Write-Step "Publishing editor to bin\Editor"
     $publishDir = Join-Path $binDir 'Editor'
     dotnet publish $editorProj -c $dotnetConfig -o $publishDir -v minimal
     if ($LASTEXITCODE -ne 0) { throw "Editor publish failed" }
 
     # Make sure the native core sits next to the editor as well.
-    $nativeDll = Join-Path $binDir 'si3d.dll'
+    $nativeDll = Join-Path $binDir 'se3d.dll'
     if (Test-Path $nativeDll) {
         Copy-Item $nativeDll $publishDir -Force
     }
@@ -119,7 +119,7 @@ if (-not $SkipNc -and $Target -in @('all', 'nc')) {
     if ($LASTEXITCODE -ne 0) { throw "nc tests failed" }
 
     Write-Step "Compiling example scripts"
-    $ncDll = Join-Path $root "nc\bin\$Configuration\net9.0\si3dnc.dll"
+    $ncDll = Join-Path $root "nc\bin\$Configuration\net9.0\se3dnc.dll"
     $examples = Join-Path $root 'examples'
     if (Test-Path $examples) {
         Get-ChildItem $examples -Filter *.nc | ForEach-Object {
@@ -141,11 +141,11 @@ if (-not $SkipNc -and $Target -in @('all', 'nc')) {
 
 Write-Host ""
 Write-Host "Build finished." -ForegroundColor Green
-if (Test-Path (Join-Path $binDir 'SI3D.exe')) {
-    Write-Host "  Launcher: $(Join-Path $binDir 'SI3D.exe')"
+if (Test-Path (Join-Path $binDir 'SE3D.exe')) {
+    Write-Host "  Launcher: $(Join-Path $binDir 'SE3D.exe')"
 }
-if (Test-Path (Join-Path $binDir 'nc\si3dnc.exe')) {
-    Write-Host "  nc compiler: $(Join-Path $binDir 'nc\si3dnc.exe')"
+if (Test-Path (Join-Path $binDir 'nc\se3dnc.exe')) {
+    Write-Host "  nc compiler: $(Join-Path $binDir 'nc\se3dnc.exe')"
 }
 Write-Host ""
 Write-Host "Run with: .\run.ps1"

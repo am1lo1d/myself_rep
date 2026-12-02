@@ -1,4 +1,4 @@
-// Native OpenGL viewport for the SI3D editor (M1).
+// Native OpenGL viewport for the SE3D editor (M1).
 //
 // Design notes
 // ------------
@@ -14,7 +14,7 @@
 // avoids shipping any third-party GL loader; a shader-based renderer replaces
 // this module in M3.
 
-#include "si3d/render.h"
+#include "se3d/render.h"
 
 #define WIN32_LEAN_AND_MEAN
 #ifndef NOMINMAX
@@ -30,7 +30,7 @@
 #include <thread>
 #include <vector>
 
-#include "si3d/scene.h"
+#include "se3d/scene.h"
 #include "mesh.h"
 
 namespace {
@@ -58,7 +58,7 @@ inline V3 normalize(const V3& v) {
 
 }  // namespace
 
-struct si3d_viewport {
+struct se3d_viewport {
     // ---- shared state (guarded by lock) ---------------------------------
     CRITICAL_SECTION lock{};
     bool  lockReady = false;
@@ -86,9 +86,9 @@ struct si3d_viewport {
     std::atomic<float> fps{0.0f};
 
     // Scene to draw. Set once at creation; nodes are snapshotted per frame.
-    si3d_scene* scene = nullptr;
-    std::vector<si3d_node_snapshot> nodeCache;
-    std::vector<si3d_transform> worldCache;
+    se3d_scene* scene = nullptr;
+    std::vector<se3d_node_snapshot> nodeCache;
+    std::vector<se3d_transform> worldCache;
     std::vector<char> resolved;
 };
 
@@ -315,9 +315,9 @@ void drawNodeGizmo(float r, float g, float b, bool selected) {
 // Colour per node kind, matching the editor hierarchy icons.
 void kindColor(int kind, float& r, float& g, float& b) {
     switch (kind) {
-        case SI3D_NODE_CAMERA: r = 0.85f; g = 0.72f; b = 0.35f; break;
-        case SI3D_NODE_LIGHT:  r = 0.95f; g = 0.85f; b = 0.40f; break;
-        case SI3D_NODE_SCRIPT: r = 0.60f; g = 0.80f; b = 0.55f; break;
+        case SE3D_NODE_CAMERA: r = 0.85f; g = 0.72f; b = 0.35f; break;
+        case SE3D_NODE_LIGHT:  r = 0.95f; g = 0.85f; b = 0.40f; break;
+        case SE3D_NODE_SCRIPT: r = 0.60f; g = 0.80f; b = 0.55f; break;
         default:               r = 0.56f; g = 0.72f; b = 0.94f; break;
     }
 }
@@ -327,13 +327,13 @@ void kindColor(int kind, float& r, float& g, float& b) {
 // Draws a procedural mesh lit by up to 8 scene lights (fixed-function GL).
 // normals are transformed by the inverse-transpose implicitly: we use GL_NORMALIZE
 // so non-uniform scales still produce sane shading.
-void drawMesh(const si3d_node_snapshot& node, bool selected) {
-    const si3d_gl::MeshData* mesh = si3d_gl::getMesh(node.mesh);
+void drawMesh(const se3d_node_snapshot& node, bool selected) {
+    const se3d_gl::MeshData* mesh = se3d_gl::getMesh(node.mesh);
     if (mesh == nullptr) {
         return;
     }
 
-    const si3d_material& m = node.material;
+    const se3d_material& m = node.material;
     const float r = selected ? m.r * 1.15f + 0.08f : m.r;
     const float g = selected ? m.g * 1.15f + 0.08f : m.g;
     const float b = selected ? m.b * 1.15f + 0.08f : m.b;
@@ -368,8 +368,8 @@ void drawMesh(const si3d_node_snapshot& node, bool selected) {
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_NORMAL_ARRAY);
 
-    glVertexPointer(3, GL_FLOAT, sizeof(si3d_gl::MeshVertex), &mesh->vertices[0].px);
-    glNormalPointer(GL_FLOAT, sizeof(si3d_gl::MeshVertex), &mesh->vertices[0].nx);
+    glVertexPointer(3, GL_FLOAT, sizeof(se3d_gl::MeshVertex), &mesh->vertices[0].px);
+    glNormalPointer(GL_FLOAT, sizeof(se3d_gl::MeshVertex), &mesh->vertices[0].nx);
 
     glDrawElements(GL_TRIANGLES, mesh->indexCount, GL_UNSIGNED_INT, mesh->indices);
 
@@ -384,7 +384,7 @@ void drawMesh(const si3d_node_snapshot& node, bool selected) {
         glLineWidth(1.6f);
         glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
         glEnableClientState(GL_VERTEX_ARRAY);
-        glVertexPointer(3, GL_FLOAT, sizeof(si3d_gl::MeshVertex), &mesh->vertices[0].px);
+        glVertexPointer(3, GL_FLOAT, sizeof(se3d_gl::MeshVertex), &mesh->vertices[0].px);
         glDrawElements(GL_TRIANGLES, mesh->indexCount, GL_UNSIGNED_INT, mesh->indices);
         glDisableClientState(GL_VERTEX_ARRAY);
         glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
@@ -395,8 +395,8 @@ void drawMesh(const si3d_node_snapshot& node, bool selected) {
 // Blob shadow: a cheap dark ellipse under each mesh on the ground plane. Real
 // shadow maps come with the shader renderer; this reads correctly in the
 // editor and costs one quad per object.
-void drawBlobShadow(const si3d_transform& t, int mesh) {
-    if (mesh == SI3D_MESH_NONE) {
+void drawBlobShadow(const se3d_transform& t, int mesh) {
+    if (mesh == SE3D_MESH_NONE) {
         return;
     }
 
@@ -430,22 +430,22 @@ void drawBlobShadow(const si3d_transform& t, int mesh) {
 }
 
 // Uploads the scene lights into GL's fixed-function pipeline.
-void applyLights(const std::vector<si3d_node_snapshot>& nodes,
-                 const std::vector<si3d_transform>& world) {
+void applyLights(const std::vector<se3d_node_snapshot>& nodes,
+                 const std::vector<se3d_transform>& world) {
     int lightIndex = 0;
 
     for (size_t i = 0; i < nodes.size() && lightIndex < 8; ++i) {
-        const si3d_node_snapshot& node = nodes[i];
-        if (node.kind != SI3D_NODE_LIGHT || !node.active) {
+        const se3d_node_snapshot& node = nodes[i];
+        if (node.kind != SE3D_NODE_LIGHT || !node.active) {
             continue;
         }
 
-        const si3d_transform& t = world[i];
+        const se3d_transform& t = world[i];
 
         const GLenum lightId = GL_LIGHT0 + lightIndex;
         glEnable(lightId);
 
-        const si3d_light& l = node.light;
+        const se3d_light& l = node.light;
         const GLfloat diffuse[4] = {
             l.r * l.intensity, l.g * l.intensity, l.b * l.intensity, 1.0f,
         };
@@ -460,7 +460,7 @@ void applyLights(const std::vector<si3d_node_snapshot>& nodes,
         const float rx = t.rx * 3.14159265f / 180.0f;
         const float ry = t.ry * 3.14159265f / 180.0f;
 
-        if (l.type == SI3D_LIGHT_DIRECTIONAL) {
+        if (l.type == SE3D_LIGHT_DIRECTIONAL) {
             // Direction comes from the node's rotation.
             const float dx = std::sin(ry) * std::cos(rx);
             const float dy = -std::sin(rx);
@@ -473,7 +473,7 @@ void applyLights(const std::vector<si3d_node_snapshot>& nodes,
             glLightf(lightId, GL_LINEAR_ATTENUATION, 1.0f / std::max(0.1f, l.range));
         }
 
-        if (l.type == SI3D_LIGHT_SPOT) {
+        if (l.type == SE3D_LIGHT_SPOT) {
             const float rx = t.rx * 3.14159265f / 180.0f;
             const float ry = t.ry * 3.14159265f / 180.0f;
             const GLfloat direction[3] = {
@@ -505,8 +505,8 @@ void applyLights(const std::vector<si3d_node_snapshot>& nodes,
 // Computes a node's world transform by walking up the parent chain. Scenes are
 // stored flat, so this is where parent -> child composition happens.
 // A small memo cache keeps it linear for deep trees without extra state.
-void computeWorldTransform(const std::vector<si3d_node_snapshot>& nodes, int index,
-                           std::vector<si3d_transform>& cache,
+void computeWorldTransform(const std::vector<se3d_node_snapshot>& nodes, int index,
+                           std::vector<se3d_transform>& cache,
                            std::vector<char>& resolved) {    if (index < 0 || index >= static_cast<int>(nodes.size())) {
         return;
     }
@@ -515,7 +515,7 @@ void computeWorldTransform(const std::vector<si3d_node_snapshot>& nodes, int ind
         return;
     }
 
-    const si3d_transform& local = nodes[index].transform;
+    const se3d_transform& local = nodes[index].transform;
     const int parent = nodes[index].parent;
 
     if (parent < 0 || parent >= static_cast<int>(nodes.size())) {
@@ -526,8 +526,8 @@ void computeWorldTransform(const std::vector<si3d_node_snapshot>& nodes, int ind
 
     computeWorldTransform(nodes, parent, cache, resolved);
 
-    const si3d_transform& p = cache[parent];
-    si3d_transform world{};
+    const se3d_transform& p = cache[parent];
+    se3d_transform world{};
 
     // Parent scale applies to the child's local offset, then the child scale
     // multiplies its own geometry.
@@ -548,7 +548,7 @@ void computeWorldTransform(const std::vector<si3d_node_snapshot>& nodes, int ind
     resolved[index] = 1;
 }
 
-void drawSceneNodes(si3d_viewport* vp) {
+void drawSceneNodes(se3d_viewport* vp) {
     if (vp->scene == nullptr) {
         // No scene bound yet: keep a simple placeholder visible.
         glPushMatrix();
@@ -559,25 +559,25 @@ void drawSceneNodes(si3d_viewport* vp) {
         return;
     }
 
-    const int count = si3d_scene_node_count(vp->scene);
+    const int count = se3d_scene_node_count(vp->scene);
     if (count <= 0) {
         return;
     }
 
     vp->nodeCache.resize(static_cast<size_t>(count));
-    const int copied = si3d_scene_copy_nodes(vp->scene, vp->nodeCache.data(), count);
-    const int selected = si3d_scene_selection(vp->scene);
+    const int copied = se3d_scene_copy_nodes(vp->scene, vp->nodeCache.data(), count);
+    const int selected = se3d_scene_selection(vp->scene);
 
     // World transforms were composed at the start of the frame.
-    const std::vector<si3d_transform>& world = vp->worldCache;
+    const std::vector<se3d_transform>& world = vp->worldCache;
 
     for (int i = 0; i < copied; ++i) {
-        const si3d_node_snapshot& node = vp->nodeCache[i];
+        const se3d_node_snapshot& node = vp->nodeCache[i];
         if (!node.active) {
             continue;
         }
 
-        const si3d_transform& t = world[static_cast<size_t>(i)];
+        const se3d_transform& t = world[static_cast<size_t>(i)];
 
         glPushMatrix();
         glTranslatef(t.px, t.py, t.pz);
@@ -586,7 +586,7 @@ void drawSceneNodes(si3d_viewport* vp) {
         glRotatef(t.rx, 1.0f, 0.0f, 0.0f);
         glScalef(t.sx, t.sy, t.sz);
 
-        if (node.mesh != SI3D_MESH_NONE) {
+        if (node.mesh != SE3D_MESH_NONE) {
             drawMesh(node, i == selected);
         } else {
             float r = 0.0f, g = 0.0f, b = 0.0f;
@@ -626,7 +626,7 @@ void drawAxisGizmo(int width, int height, float yaw, float pitch) {
     glEnable(GL_DEPTH_TEST);
 }
 
-void renderFrame(si3d_viewport* vp) {
+void renderFrame(se3d_viewport* vp) {
     if (vp == nullptr || vp->rc == nullptr) {
         return;
     }
@@ -684,10 +684,10 @@ void renderFrame(si3d_viewport* vp) {
 
     // Snapshot nodes once so lighting and geometry agree for the whole frame.
     if (vp->scene != nullptr) {
-        const int count = si3d_scene_node_count(vp->scene);
+        const int count = se3d_scene_node_count(vp->scene);
         if (count > 0) {
             vp->nodeCache.resize(static_cast<size_t>(count));
-            si3d_scene_copy_nodes(vp->scene, vp->nodeCache.data(), count);
+            se3d_scene_copy_nodes(vp->scene, vp->nodeCache.data(), count);
 
             // Compose parent transforms into world space once per frame.
             vp->worldCache.resize(static_cast<size_t>(count));
@@ -719,7 +719,7 @@ void renderFrame(si3d_viewport* vp) {
     wglMakeCurrent(nullptr, nullptr);
 }
 
-void rendererThread(si3d_viewport* vp) {
+void rendererThread(se3d_viewport* vp) {
     if (!wglMakeCurrent(vp->dc, vp->rc)) {
         setError("wglMakeCurrent failed on render thread");
         vp->running = false;
@@ -732,7 +732,7 @@ void rendererThread(si3d_viewport* vp) {
 
     // Procedural meshes are uploaded lazily on the render thread, once the
     // context is guaranteed current.
-    si3d_gl::buildAllMeshes();
+    se3d_gl::buildAllMeshes();
 
     vp->ready = true;
 
@@ -768,13 +768,13 @@ void rendererThread(si3d_viewport* vp) {
 
 extern "C" {
 
-si3d_viewport* si3d_viewport_create(void* hwnd, int width, int height) {
+se3d_viewport* se3d_viewport_create(void* hwnd, int width, int height) {
     if (hwnd == nullptr) {
         setError("viewport: HWND is null");
         return nullptr;
     }
 
-    auto* vp = new si3d_viewport();
+    auto* vp = new se3d_viewport();
     InitializeCriticalSection(&vp->lock);
     vp->lockReady = true;
 
@@ -785,19 +785,19 @@ si3d_viewport* si3d_viewport_create(void* hwnd, int width, int height) {
 
     if (vp->dc == nullptr) {
         setError("viewport: GetDC failed");
-        si3d_viewport_destroy(vp);
+        se3d_viewport_destroy(vp);
         return nullptr;
     }
 
     if (!ensurePixelFormat(vp->dc)) {
-        si3d_viewport_destroy(vp);
+        se3d_viewport_destroy(vp);
         return nullptr;
     }
 
     vp->rc = wglCreateContext(vp->dc);
     if (vp->rc == nullptr) {
         setError("viewport: wglCreateContext failed");
-        si3d_viewport_destroy(vp);
+        se3d_viewport_destroy(vp);
         return nullptr;
     }
 
@@ -812,14 +812,14 @@ si3d_viewport* si3d_viewport_create(void* hwnd, int width, int height) {
 
     if (!vp->ready.load()) {
         setError(g_error[0] != '\0' ? g_error : "viewport: render thread did not start");
-        si3d_viewport_destroy(vp);
+        se3d_viewport_destroy(vp);
         return nullptr;
     }
 
     return vp;
 }
 
-void si3d_viewport_destroy(si3d_viewport* vp) {
+void se3d_viewport_destroy(se3d_viewport* vp) {
     if (vp == nullptr) {
         return;
     }
@@ -836,7 +836,7 @@ void si3d_viewport_destroy(si3d_viewport* vp) {
     // Mesh data is CPU-side only, but release it with the owner thread.
     if (vp->rc != nullptr) {
         wglMakeCurrent(vp->dc, vp->rc);
-        si3d_gl::releaseAllMeshes();
+        se3d_gl::releaseAllMeshes();
         wglMakeCurrent(nullptr, nullptr);
     }
 
@@ -859,13 +859,13 @@ void si3d_viewport_destroy(si3d_viewport* vp) {
     delete vp;
 }
 
-void si3d_viewport_render(si3d_viewport* vp) {
+void se3d_viewport_render(se3d_viewport* vp) {
     // Rendering happens continuously on the dedicated thread; this is a no-op
     // kept in the API so the host can force an extra frame if it ever needs to.
     (void)vp;
 }
 
-void si3d_viewport_resize(si3d_viewport* vp, int width, int height) {
+void se3d_viewport_resize(se3d_viewport* vp, int width, int height) {
     if (vp == nullptr || !vp->lockReady) {
         return;
     }
@@ -880,7 +880,7 @@ void si3d_viewport_resize(si3d_viewport* vp, int width, int height) {
     LeaveCriticalSection(&vp->lock);
 }
 
-void si3d_viewport_orbit(si3d_viewport* vp, float dx, float dy) {
+void se3d_viewport_orbit(se3d_viewport* vp, float dx, float dy) {
     if (vp == nullptr || !vp->lockReady) {
         return;
     }
@@ -894,7 +894,7 @@ void si3d_viewport_orbit(si3d_viewport* vp, float dx, float dy) {
     LeaveCriticalSection(&vp->lock);
 }
 
-void si3d_viewport_zoom(si3d_viewport* vp, float delta) {
+void se3d_viewport_zoom(se3d_viewport* vp, float delta) {
     if (vp == nullptr || !vp->lockReady) {
         return;
     }
@@ -907,7 +907,7 @@ void si3d_viewport_zoom(si3d_viewport* vp, float delta) {
     LeaveCriticalSection(&vp->lock);
 }
 
-void si3d_viewport_reset_camera(si3d_viewport* vp) {
+void se3d_viewport_reset_camera(se3d_viewport* vp) {
     if (vp == nullptr || !vp->lockReady) {
         return;
     }
@@ -920,24 +920,24 @@ void si3d_viewport_reset_camera(si3d_viewport* vp) {
     LeaveCriticalSection(&vp->lock);
 }
 
-void si3d_viewport_set_scene(si3d_viewport* vp, void* scene) {
+void se3d_viewport_set_scene(se3d_viewport* vp, void* scene) {
     if (vp == nullptr) {
         return;
     }
     // The scene pointer is only read on the render thread and the editor keeps
     // the scene alive for the whole session, so no extra synchronisation here.
-    vp->scene = static_cast<si3d_scene*>(scene);
+    vp->scene = static_cast<se3d_scene*>(scene);
 }
 
-int si3d_viewport_is_ready(si3d_viewport* vp) {
+int se3d_viewport_is_ready(se3d_viewport* vp) {
     return (vp != nullptr && vp->ready.load()) ? 1 : 0;
 }
 
-float si3d_viewport_fps(si3d_viewport* vp) {
+float se3d_viewport_fps(se3d_viewport* vp) {
     return vp != nullptr ? vp->fps.load(std::memory_order_relaxed) : 0.0f;
 }
 
-const char* si3d_viewport_error(void) {
+const char* se3d_viewport_error(void) {
     return g_error;
 }
 

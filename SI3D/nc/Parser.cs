@@ -1,4 +1,4 @@
-namespace SI3D.Nc;
+namespace SE3D.Nc;
 
 /// <summary>
 /// Recursive-descent parser for nc 0.2.
