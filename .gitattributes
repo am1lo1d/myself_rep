@@ -1,0 +1,8 @@
+# Language detection for GitHub.
+# SE3D is C++ / C# / C. Mark generated and helper files so the repository
+# language bar reflects the real code.
+
+*.nc     linguist-language=C
+*.g.cs   linguist-generated=true
+*.ico    binary
+*.png    binary
