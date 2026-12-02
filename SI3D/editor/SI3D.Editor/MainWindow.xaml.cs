@@ -1,0 +1,417 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using SI3D.Editor.Play;
+using SI3D.Editor.Services;
+
+namespace SI3D.Editor;
+
+public partial class MainWindow : Window
+{
+    public MainWindow()
+    {
+        InitializeComponent();
+
+        TitleScene.Text = $"{EditorState.Current.ProjectName} — untitled";
+
+        Loaded += (_, _) =>
+        {
+            UpdateEngineStatus();
+            LoadStartupProject();
+            ConfigureViewport();
+            LogService.Info("Editor UI ready");
+        };
+
+        InputBindings.Add(new KeyBinding(new RelayCommand(_ => OnSaveScene(this, new RoutedEventArgs())),
+            Key.S, ModifierKeys.Control));
+        InputBindings.Add(new KeyBinding(new RelayCommand(_ => OnOpenScene(this, new RoutedEventArgs())),
+            Key.O, ModifierKeys.Control));
+        Closing += OnWindowClosing;
+
+        // Play mode owns the keyboard while it runs.
+        PreviewKeyDown += OnWindowPreviewKeyDown;
+        PreviewKeyUp += OnWindowPreviewKeyUp;
+    }
+
+    private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_playInput is { Active: true } && e.Key != Key.None)
+        {
+            var (virtualKey, _) = ToVirtualKey(e.Key);
+            if (virtualKey > 0 && _playInput.HandleKey(virtualKey, true))
+            {
+                e.Handled = true;
+            }
+        }
+    }
+
+    private void OnWindowPreviewKeyUp(object sender, KeyEventArgs e)
+    {
+        if (_playInput is { Active: true } && e.Key != Key.None)
+        {
+            var (virtualKey, _) = ToVirtualKey(e.Key);
+            if (virtualKey > 0)
+            {
+                _playInput.HandleKey(virtualKey, false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// WPF key -> Win32 virtual key. Play mode uses virtual-key codes so the
+    /// same values work for the native viewport and the WPF window.
+    /// </summary>
+    private static (int VirtualKey, string Name) ToVirtualKey(Key key) => key switch
+    {
+        >= Key.A and <= Key.Z => (0x41 + (key - Key.A), key.ToString()),
+        Key.Space => (0x20, "Space"),
+        Key.LeftShift or Key.RightShift => (0x10, "Shift"),
+        Key.LeftCtrl or Key.RightCtrl => (0x11, "Ctrl"),
+        Key.Up => (0x26, "Up"),
+        Key.Down => (0x28, "Down"),
+        Key.Left => (0x25, "Left"),
+        Key.Right => (0x27, "Right"),
+        Key.Escape => (0x1B, "Escape"),
+        _ => (0, key.ToString()),
+    };
+
+    private void UpdateEngineStatus()
+    {
+        if (EngineBridge.IsAvailable)
+        {
+            EngineDot.Fill = (Brush)FindResource("Brush.Success");
+            EngineStatusText.Text = $"Engine: native core v{EngineBridge.EngineVersion}";
+        }
+        else
+        {
+            EngineDot.Fill = (Brush)FindResource("Brush.Warn");
+            EngineStatusText.Text = "Engine: UI-only mode (si3d.dll not loaded)";
+        }
+    }
+
+    private void LoadStartupProject()
+    {
+        var project = ProjectPaths.ResolveStartupProject();
+        if (project is null)
+        {
+            LogService.Info("No project manifest found — using the built-in sample scene");
+            return;
+        }
+
+        var state = EditorState.Current;
+        state.ProjectName = project.Name;
+        state.ProjectPath = project.RootPath;
+
+        UpdateTitle();
+
+        if (!string.IsNullOrEmpty(project.EntryScenePath) && File.Exists(project.EntryScenePath))
+        {
+            if (state.LoadScene(project.EntryScenePath))
+            {
+                RaiseSceneReloaded();
+                UpdateTitle();
+            }
+        }
+        else
+        {
+            LogService.Info($"Project '{project.Name}' has no entry scene — keeping the default scene");
+        }
+    }
+
+    private void UpdateTitle()
+    {
+        var state = EditorState.Current;
+        var scene = string.IsNullOrEmpty(state.ScenePath)
+            ? "untitled"
+            : System.IO.Path.GetFileNameWithoutExtension(state.ScenePath).Replace(".scene", string.Empty);
+        TitleScene.Text = $"{scene} — {state.ProjectName}";
+    }
+
+    private void ConfigureViewport()
+    {
+        ViewportHostControl.NativeFailed += reason =>
+        {
+            // Keep the editor usable: fall back to the managed placeholder view.
+            LogService.Warn($"Native viewport unavailable ({reason}) — using WPF fallback");
+            ViewportBackendLabel.Text = "  ·  WPF fallback";
+            ViewportHostControl.Visibility = Visibility.Collapsed;
+            ViewportFallback.Visibility = Visibility.Visible;
+            ViewportFallback.FpsUpdated += fps => FpsText.Text = $"{fps:0} fps";
+        };
+
+        if (ViewportHostControl.IsNativeRunning)
+        {
+            ViewportHostControl.BindScene(NativeScene.Handle);
+            LogService.Info("Native OpenGL viewport active");
+            ViewportBackendLabel.Text = "  ·  OpenGL";
+        }
+
+        StartFpsPolling();
+    }
+
+    private void StartFpsPolling()
+    {
+        var timer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(500),
+        };
+
+        timer.Tick += (_, _) =>
+        {
+            if (ViewportHostControl.IsNativeRunning)
+            {
+                FpsText.Text = $"{ViewportHostControl.NativeFps:0} fps";
+            }
+
+            if (PlayRuntime.IsPlaying)
+            {
+                PlayStatsLabel.Text =
+                    $"{(PlayRuntime.IsPaused ? "paused" : "sim")} · " +
+                    $"{PlayRuntime.BodyCount} bodies · {PlayRuntime.StepMilliseconds:0.00} ms";
+            }
+        };
+
+        timer.Start();
+    }
+
+    // --- window chrome ----------------------------------------------------
+
+    private void OnTitleBarDrag(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2)
+        {
+            ToggleMaximize();
+            return;
+        }
+
+        if (e.ButtonState == MouseButtonState.Pressed)
+        {
+            DragMove();
+        }
+    }
+
+    private void OnMinimize(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void OnMaximize(object sender, RoutedEventArgs e) => ToggleMaximize();
+
+    private void ToggleMaximize()
+    {
+        WindowState = WindowState == WindowState.Maximized
+            ? WindowState.Normal
+            : WindowState.Maximized;
+    }
+
+    private void OnClose(object sender, RoutedEventArgs e) => Close();
+
+    // --- play mode --------------------------------------------------------
+
+    private Play.PlayInput? _playInput;
+
+    private void OnPlay(object sender, RoutedEventArgs e)
+    {
+        var state = EditorState.Current;
+
+        // The player is the node named "Player", or the current selection.
+        var player = FindNodeByName(state.SceneRoot, "Player") ?? state.SelectedNode;
+        var playerIndex = player?.Index ?? -1;
+
+        PlayRuntime.Start(playerIndex);
+        if (!PlayRuntime.IsPlaying)
+        {
+            LogService.Error("Play mode failed to start");
+            PlayButton.IsChecked = false;
+            return;
+        }
+
+        _playInput ??= new Play.PlayInput();
+        _playInput.EscapePressed -= OnPlayEscape;
+        _playInput.EscapePressed += OnPlayEscape;
+        _playInput.Active = true;
+
+        PlayButton.IsChecked = true;
+        PauseButton.IsEnabled = true;
+        StepButton.IsEnabled = true;
+        StopButton.IsEnabled = true;
+        PauseButton.IsChecked = false;
+
+        PlayBadge.Visibility = Visibility.Visible;
+        PlayStatsLabel.Visibility = Visibility.Visible;
+        PlayHint.Visibility = Visibility.Visible;
+
+        LogService.Info($"Play mode started (player: {player?.Name ?? "none"}, " +
+                        $"{PlayRuntime.BodyCount} bodies)");
+    }
+
+    /// <summary>Escape during play stops the session (like Unity).</summary>
+    private void OnPlayEscape()
+    {
+        Dispatcher.BeginInvoke(() => OnStop(this, new RoutedEventArgs()));
+    }
+
+    private void OnPause(object sender, RoutedEventArgs e)
+    {
+        if (!PlayRuntime.IsPlaying)
+        {
+            return;
+        }
+
+        var paused = PauseButton.IsChecked == true;
+        PlayRuntime.SetPaused(paused);
+        LogService.Info(paused ? "Play mode paused" : "Play mode resumed");
+    }
+
+    private void OnStep(object sender, RoutedEventArgs e)
+    {
+        if (!PlayRuntime.IsPlaying)
+        {
+            return;
+        }
+
+        PlayRuntime.SetPaused(true);
+        PauseButton.IsChecked = true;
+        PlayRuntime.StepOnce();
+    }
+
+    private void OnStop(object sender, RoutedEventArgs e)
+    {
+        if (PlayRuntime.IsPlaying)
+        {
+            PlayRuntime.Stop();
+            LogService.Info("Play mode stopped — scene restored");
+        }
+
+        if (_playInput is not null)
+        {
+            _playInput.Active = false;
+        }
+
+        PlayButton.IsChecked = false;
+        PauseButton.IsChecked = false;
+        PauseButton.IsEnabled = false;
+        StepButton.IsEnabled = false;
+        StopButton.IsEnabled = false;
+
+        PlayBadge.Visibility = Visibility.Collapsed;
+        PlayStatsLabel.Visibility = Visibility.Collapsed;
+        PlayHint.Visibility = Visibility.Collapsed;
+    }
+
+    // --- scene persistence ------------------------------------------------
+
+    private void OnSaveScene(object sender, RoutedEventArgs e)
+    {
+        var state = EditorState.Current;
+        var path = state.ScenePath;
+
+        if (string.IsNullOrEmpty(path))
+        {
+            path = PickSceneForSave();
+            if (path is null)
+            {
+                return;
+            }
+        }
+
+        if (state.SaveScene(path))
+        {
+            TitleScene.Text = $"{System.IO.Path.GetFileNameWithoutExtension(path)} — {state.ProjectName}";
+            BuildText.Text = "M2 · scene";
+        }
+    }
+
+    private void OnOpenScene(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Open scene",
+            Filter = "SI3D scene (*.scene.json;*.json)|*.scene.json;*.json|All files (*.*)|*.*",
+        };
+
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        if (EditorState.Current.LoadScene(dialog.FileName))
+        {
+            TitleScene.Text = $"{System.IO.Path.GetFileNameWithoutExtension(dialog.FileName)} — {EditorState.Current.ProjectName}";
+            // The hierarchy mirrors a new collection, so rebuild it.
+            RaiseSceneReloaded();
+        }
+    }
+
+    private string? PickSceneForSave()
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Save scene",
+            Filter = "SI3D scene (*.scene.json)|*.scene.json|JSON (*.json)|*.json",
+            FileName = "Main.scene.json",
+            DefaultExt = ".scene.json",
+        };
+
+        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+    }
+
+    private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (PlayRuntime.IsPlaying)
+        {
+            PlayRuntime.Stop();
+        }
+
+        _playInput?.Dispose();
+        _playInput = null;
+
+        if (!EditorState.Current.IsDirty)
+        {
+            return;
+        }
+
+        var result = MessageBox.Show(
+            "The scene has unsaved changes. Save before closing?",
+            "SI3D", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+
+        if (result == MessageBoxResult.Cancel)
+        {
+            e.Cancel = true;
+        }
+        else if (result == MessageBoxResult.Yes)
+        {
+            OnSaveScene(this, new RoutedEventArgs());
+        }
+    }
+
+    private void RaiseSceneReloaded() => SceneReloaded?.Invoke();
+
+    /// <summary>Raised after a scene file replaces the whole hierarchy.</summary>
+    public event Action? SceneReloaded;
+
+    private static Models.SceneNode? FindNodeByName(
+        IEnumerable<Models.SceneNode> nodes, string name)
+    {
+        foreach (var node in nodes)
+        {
+            if (string.Equals(node.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return node;
+            }
+
+            var nested = FindNodeByName(node.Children, name);
+            if (nested is not null)
+            {
+                return nested;
+            }
+        }
+
+        return null;
+    }
+
+    private void OnAbout(object sender, RoutedEventArgs e)    {
+        MessageBox.Show(
+            $"SI3D — Super Easy 3D\nEngine {EngineBridge.EngineVersion} · M2 scene graph\n\n" +
+            "A 3D engine and editor that make game creation ridiculously simple.",
+            "About SI3D", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+}

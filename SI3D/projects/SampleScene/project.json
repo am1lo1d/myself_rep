@@ -1,0 +1,8 @@
+{
+  "name": "SampleScene",
+  "si3dVersion": "0.1.0",
+  "entryScene": "Scenes/Main.scene.json",
+  "assets": [
+    "Assets"
+  ]
+}

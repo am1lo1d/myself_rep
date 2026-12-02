@@ -1,0 +1,944 @@
+// Native OpenGL viewport for the SI3D editor (M1).
+//
+// Design notes
+// ------------
+// The UI runs on the WPF thread, the renderer runs on its own thread with its
+// own device context and OpenGL context. The two threads communicate through a
+// struct of plain values updated under a small CRITICAL_SECTION: the UI thread
+// writes mouse/camera/size updates, the renderer copies them once per frame.
+// This means no UI stalls when the driver is slow, and the layout stays
+// identical to a future RHI implementation.
+//
+// Rendering uses legacy fixed-function OpenGL 1.1 only (the surface guaranteed
+// by opengl32.dll on Windows). That is enough for the M1 placeholder scene and
+// avoids shipping any third-party GL loader; a shader-based renderer replaces
+// this module in M3.
+
+#include "si3d/render.h"
+
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <GL/gl.h>
+
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <thread>
+#include <vector>
+
+#include "si3d/scene.h"
+#include "mesh.h"
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+// --- tiny vector math -------------------------------------------------------
+
+struct V3 {
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+
+    V3 operator+(const V3& o) const { return {x + o.x, y + o.y, z + o.z}; }
+    V3 operator-(const V3& o) const { return {x - o.x, y - o.y, z - o.z}; }
+    V3 operator*(float s) const { return {x * s, y * s, z * s}; }
+};
+
+inline V3 cross(const V3& a, const V3& b) {
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+
+inline V3 normalize(const V3& v) {
+    const float len = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    return len > 1e-6f ? v * (1.0f / len) : V3{0.0f, 1.0f, 0.0f};
+}
+
+}  // namespace
+
+struct si3d_viewport {
+    // ---- shared state (guarded by lock) ---------------------------------
+    CRITICAL_SECTION lock{};
+    bool  lockReady = false;
+
+    int   width = 0;
+    int   height = 0;
+
+    // Camera: spherical around the origin.
+    float yaw = -0.62f;
+    float pitch = 0.48f;
+    float distance = 9.5f;
+
+    bool  dirty = true;
+
+    // ---- renderer-thread owned ------------------------------------------
+    HWND  hwnd = nullptr;
+    HDC   dc = nullptr;
+    HGLRC rc = nullptr;
+
+    std::atomic<bool> running{false};
+    std::atomic<bool> ready{false};
+
+    std::thread       thread;
+    std::atomic<unsigned long long> lastFrameTicks{0};
+    std::atomic<float> fps{0.0f};
+
+    // Scene to draw. Set once at creation; nodes are snapshotted per frame.
+    si3d_scene* scene = nullptr;
+    std::vector<si3d_node_snapshot> nodeCache;
+    std::vector<si3d_transform> worldCache;
+    std::vector<char> resolved;
+};
+
+namespace {
+
+thread_local char g_error[256] = {0};
+
+void setError(const char* message) {
+    std::strncpy(g_error, message != nullptr ? message : "", sizeof(g_error) - 1);
+    g_error[sizeof(g_error) - 1] = '\0';
+}
+
+bool ensurePixelFormat(HDC dc) {
+    PIXELFORMATDESCRIPTOR pfd{};
+    pfd.nSize = sizeof(pfd);
+    pfd.nVersion = 1;
+    pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+    pfd.iPixelType = PFD_TYPE_RGBA;
+    pfd.cColorBits = 32;
+    pfd.cDepthBits = 24;
+    pfd.cStencilBits = 8;
+    pfd.iLayerType = PFD_MAIN_PLANE;
+
+    // The child window may already have a format from a previous context.
+    const int existing = GetPixelFormat(dc);
+    if (existing != 0) {
+        return true;
+    }
+
+    const int format = ChoosePixelFormat(dc, &pfd);
+    if (format == 0) {
+        setError("ChoosePixelFormat failed");
+        return false;
+    }
+    if (!SetPixelFormat(dc, format, &pfd)) {
+        setError("SetPixelFormat failed");
+        return false;
+    }
+    return true;
+}
+
+void applyProjection(int width, int height) {
+    if (height <= 0) {
+        height = 1;
+    }
+
+    const double aspect = static_cast<double>(width) / static_cast<double>(height);
+    const double fovY = 55.0 * kPi / 180.0;
+    const double nearPlane = 0.1;
+    const double farPlane = 500.0;
+    const double top = nearPlane * std::tan(fovY * 0.5);
+    const double right = top * aspect;
+
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glFrustum(-right, right, -top, top, nearPlane, farPlane);
+    glMatrixMode(GL_MODELVIEW);
+}
+
+// Rotation-only part of the view matrix for a given camera orientation.
+// Used by the scene camera and the corner gizmo so they always agree.
+void buildCameraRotation(float yaw, float pitch, float out[16]) {
+    const float cp = std::cos(pitch);
+    const V3 eye{cp * std::sin(yaw), std::sin(pitch), cp * std::cos(yaw)};
+
+    const V3 forward = normalize(V3{0.0f, 0.0f, 0.0f} - eye);
+    const V3 up{0.0f, 1.0f, 0.0f};
+    const V3 side = normalize(cross(forward, up));
+    const V3 trueUp = cross(side, forward);
+
+    out[0] = side.x;   out[1] = trueUp.x; out[2] = -forward.x; out[3] = 0.0f;
+    out[4] = side.y;   out[5] = trueUp.y; out[6] = -forward.y; out[7] = 0.0f;
+    out[8] = side.z;   out[9] = trueUp.z; out[10] = -forward.z; out[11] = 0.0f;
+    out[12] = 0.0f;    out[13] = 0.0f;    out[14] = 0.0f;      out[15] = 1.0f;
+}
+
+// One shared camera setup for both the scene and the gizmo math.
+void applyCamera(float yaw, float pitch, float distance) {
+    // Orbit around a point slightly above the ground so the object sits centred.
+    const V3 target{0.0f, 1.0f, 0.0f};
+
+    const float cp = std::cos(pitch);
+    const V3 eye{
+        target.x + distance * cp * std::sin(yaw),
+        target.y + distance * std::sin(pitch),
+        target.z + distance * cp * std::cos(yaw),
+    };
+
+    float m[16];
+    buildCameraRotation(yaw, pitch, m);
+
+    glLoadIdentity();
+    glMultMatrixf(m);
+    glTranslatef(-eye.x, -eye.y, -eye.z);
+}
+
+void drawGrid() {
+    const int extent = 12;
+    const float step = 1.0f;
+
+    glLineWidth(1.0f);
+    glBegin(GL_LINES);
+    for (int i = -extent; i <= extent; ++i) {
+        const float t = i * step;
+        const bool major = (i == 0);
+        if (major) {
+            glColor3f(0.23f, 0.25f, 0.29f);
+        } else {
+            glColor3f(0.17f, 0.18f, 0.21f);
+        }
+
+        const float e = extent * step;
+        glVertex3f(t, 0.0f, -e);
+        glVertex3f(t, 0.0f, e);
+        glVertex3f(-e, 0.0f, t);
+        glVertex3f(e, 0.0f, t);
+    }
+    glEnd();
+}
+
+void drawAxisLine(const V3& from, const V3& to, float r, float g, float b) {
+    glColor3f(r, g, b);
+    glBegin(GL_LINES);
+    glVertex3f(from.x, from.y, from.z);
+    glVertex3f(to.x, to.y, to.z);
+    glEnd();
+
+    glPointSize(5.0f);
+    glBegin(GL_POINTS);
+    glVertex3f(to.x, to.y, to.z);
+    glEnd();
+    glPointSize(1.0f);
+}
+
+void drawWorldAxes() {
+    const float len = 2.2f;
+    drawAxisLine({0, 0, 0}, {len, 0, 0}, 0.84f, 0.35f, 0.42f);
+    drawAxisLine({0, 0, 0}, {0, len, 0}, 0.44f, 0.76f, 0.44f);
+    drawAxisLine({0, 0, 0}, {0, 0, len}, 0.35f, 0.56f, 0.84f);
+}
+
+void drawUnitCube(float r, float g, float b, float lineWidth, bool selected) {
+    const V3 v[8] = {
+        {-0.5f, 0, -0.5f}, {0.5f, 0, -0.5f}, {0.5f, 1, -0.5f}, {-0.5f, 1, -0.5f},
+        {-0.5f, 0, 0.5f},  {0.5f, 0, 0.5f},  {0.5f, 1, 0.5f},  {-0.5f, 1, 0.5f},
+    };
+    const int edges[12][2] = {
+        {0,1},{1,2},{2,3},{3,0},
+        {4,5},{5,6},{6,7},{7,4},
+        {0,4},{1,5},{2,6},{3,7},
+    };
+
+    // Solid, slightly shaded body so objects read as shapes, not only wire.
+    glColor4f(r * 0.28f, g * 0.28f, b * 0.30f, 1.0f);
+    glBegin(GL_QUADS);
+    glVertex3f(-0.5f, 0, 0.5f);  glVertex3f(0.5f, 0, 0.5f);   glVertex3f(0.5f, 1, 0.5f);   glVertex3f(-0.5f, 1, 0.5f);
+    glVertex3f(0.5f, 0, -0.5f);  glVertex3f(-0.5f, 0, -0.5f); glVertex3f(-0.5f, 1, -0.5f); glVertex3f(0.5f, 1, -0.5f);
+    glVertex3f(0.5f, 0, 0.5f);   glVertex3f(0.5f, 0, -0.5f);  glVertex3f(0.5f, 1, -0.5f);  glVertex3f(0.5f, 1, 0.5f);
+    glVertex3f(-0.5f, 0, -0.5f); glVertex3f(-0.5f, 0, 0.5f);  glVertex3f(-0.5f, 1, 0.5f);  glVertex3f(-0.5f, 1, -0.5f);
+    glVertex3f(-0.5f, 1, 0.5f);  glVertex3f(0.5f, 1, 0.5f);   glVertex3f(0.5f, 1, -0.5f);  glVertex3f(-0.5f, 1, -0.5f);
+    glEnd();
+
+    // Wireframe on top.
+    glColor3f(r, g, b);
+    glLineWidth(lineWidth);
+    glBegin(GL_LINES);
+    for (const auto& e : edges) {
+        glVertex3f(v[e[0]].x, v[e[0]].y, v[e[0]].z);
+        glVertex3f(v[e[1]].x, v[e[1]].y, v[e[1]].z);
+    }
+    glEnd();
+
+    if (selected) {
+        glColor3f(0.30f, 0.62f, 1.0f);
+        glLineWidth(2.5f);
+        glBegin(GL_LINE_LOOP);
+        glVertex3f(-0.5f, 0, -0.5f);
+        glVertex3f(0.5f, 0, -0.5f);
+        glVertex3f(0.5f, 0, 0.5f);
+        glVertex3f(-0.5f, 0, 0.5f);
+        glEnd();
+    }
+
+    glLineWidth(1.0f);
+}
+
+// Non-mesh nodes (camera, light, script) are drawn as a small wireframe gizmo
+// instead of a cube, so they stay visible without being mistaken for geometry.
+void drawNodeGizmo(float r, float g, float b, bool selected) {
+    glColor3f(r, g, b);
+    glLineWidth(selected ? 2.2f : 1.3f);
+
+    // Octahedron: cheap, recognizable "point of interest" marker.
+    const V3 top{0.0f, 0.85f, 0.0f};
+    const V3 bottom{0.0f, -0.15f, 0.0f};
+    const V3 ring[4] = {{0.32f, 0.35f, 0.0f}, {0.0f, 0.35f, 0.32f},
+                        {-0.32f, 0.35f, 0.0f}, {0.0f, 0.35f, -0.32f}};
+
+    glBegin(GL_LINES);
+    for (int i = 0; i < 4; ++i) {
+        const V3& a = ring[i];
+        const V3& b = ring[(i + 1) % 4];
+        glVertex3f(a.x, a.y, a.z);
+        glVertex3f(b.x, b.y, b.z);
+        glVertex3f(top.x, top.y, top.z);
+        glVertex3f(a.x, a.y, a.z);
+        glVertex3f(bottom.x, bottom.y, bottom.z);
+        glVertex3f(a.x, a.y, a.z);
+    }
+    glEnd();
+
+    if (selected) {
+        glColor3f(0.30f, 0.62f, 1.0f);
+        glBegin(GL_LINE_LOOP);
+        for (const V3& p : ring) {
+            glVertex3f(p.x, p.y, p.z);
+        }
+        glEnd();
+    }
+
+    glLineWidth(1.0f);
+}
+
+// Colour per node kind, matching the editor hierarchy icons.
+void kindColor(int kind, float& r, float& g, float& b) {
+    switch (kind) {
+        case SI3D_NODE_CAMERA: r = 0.85f; g = 0.72f; b = 0.35f; break;
+        case SI3D_NODE_LIGHT:  r = 0.95f; g = 0.85f; b = 0.40f; break;
+        case SI3D_NODE_SCRIPT: r = 0.60f; g = 0.80f; b = 0.55f; break;
+        default:               r = 0.56f; g = 0.72f; b = 0.94f; break;
+    }
+}
+
+// --- mesh rendering ---------------------------------------------------------
+
+// Draws a procedural mesh lit by up to 8 scene lights (fixed-function GL).
+// normals are transformed by the inverse-transpose implicitly: we use GL_NORMALIZE
+// so non-uniform scales still produce sane shading.
+void drawMesh(const si3d_node_snapshot& node, bool selected) {
+    const si3d_gl::MeshData* mesh = si3d_gl::getMesh(node.mesh);
+    if (mesh == nullptr) {
+        return;
+    }
+
+    const si3d_material& m = node.material;
+    const float r = selected ? m.r * 1.15f + 0.08f : m.r;
+    const float g = selected ? m.g * 1.15f + 0.08f : m.g;
+    const float b = selected ? m.b * 1.15f + 0.08f : m.b;
+
+    glEnable(GL_LIGHTING);
+    glEnable(GL_NORMALIZE);
+    glShadeModel(GL_SMOOTH);
+
+    const GLfloat diffuseColor[4] = {r, g, b, m.opacity};
+    glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE, diffuseColor);
+    glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, (1.0f - m.roughness) * 120.0f + 4.0f);
+
+    const GLfloat emission[4] = {
+        r * m.emissive, g * m.emissive, b * m.emissive, 1.0f,
+    };
+    if (m.emissive > 0.0f) {
+        glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, emission);
+    } else {
+        const GLfloat noEmission[4] = {0, 0, 0, 1};
+        glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, noEmission);
+    }
+
+    if (m.opacity < 1.0f) {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+    } else {
+        glDisable(GL_BLEND);
+        glDepthMask(GL_TRUE);
+    }
+
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_NORMAL_ARRAY);
+
+    glVertexPointer(3, GL_FLOAT, sizeof(si3d_gl::MeshVertex), &mesh->vertices[0].px);
+    glNormalPointer(GL_FLOAT, sizeof(si3d_gl::MeshVertex), &mesh->vertices[0].nx);
+
+    glDrawElements(GL_TRIANGLES, mesh->indexCount, GL_UNSIGNED_INT, mesh->indices);
+
+    glDisableClientState(GL_NORMAL_ARRAY);
+    glDisableClientState(GL_VERTEX_ARRAY);
+    glDisable(GL_LIGHTING);
+    glDepthMask(GL_TRUE);
+
+    // Selection outline: draw the wireframe over the shaded mesh.
+    if (selected) {
+        glColor4f(0.30f, 0.62f, 1.0f, 0.9f);
+        glLineWidth(1.6f);
+        glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+        glEnableClientState(GL_VERTEX_ARRAY);
+        glVertexPointer(3, GL_FLOAT, sizeof(si3d_gl::MeshVertex), &mesh->vertices[0].px);
+        glDrawElements(GL_TRIANGLES, mesh->indexCount, GL_UNSIGNED_INT, mesh->indices);
+        glDisableClientState(GL_VERTEX_ARRAY);
+        glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+        glLineWidth(1.0f);
+    }
+}
+
+// Blob shadow: a cheap dark ellipse under each mesh on the ground plane. Real
+// shadow maps come with the shader renderer; this reads correctly in the
+// editor and costs one quad per object.
+void drawBlobShadow(const si3d_transform& t, int mesh) {
+    if (mesh == SI3D_MESH_NONE) {
+        return;
+    }
+
+    const float radius = 0.55f * std::max(std::fabs(t.sx), std::fabs(t.sz));
+    if (radius <= 0.0f) {
+        return;
+    }
+
+    const float y = 0.012f;  // avoid z-fighting with the grid
+    glDisable(GL_LIGHTING);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+
+    const int segments = 20;
+    const float cx = t.px;
+    const float cz = t.pz;
+
+    glBegin(GL_TRIANGLE_FAN);
+    glColor4f(0.0f, 0.0f, 0.0f, 0.30f);
+    glVertex3f(cx, y, cz);
+    glColor4f(0.0f, 0.0f, 0.0f, 0.0f);
+    for (int i = 0; i <= segments; ++i) {
+        const float angle = (static_cast<float>(i) / segments) * 2.0f * 3.14159265f;
+        glVertex3f(cx + std::cos(angle) * radius, y, cz + std::sin(angle) * radius);
+    }
+    glEnd();
+
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+}
+
+// Uploads the scene lights into GL's fixed-function pipeline.
+void applyLights(const std::vector<si3d_node_snapshot>& nodes,
+                 const std::vector<si3d_transform>& world) {
+    int lightIndex = 0;
+
+    for (size_t i = 0; i < nodes.size() && lightIndex < 8; ++i) {
+        const si3d_node_snapshot& node = nodes[i];
+        if (node.kind != SI3D_NODE_LIGHT || !node.active) {
+            continue;
+        }
+
+        const si3d_transform& t = world[i];
+
+        const GLenum lightId = GL_LIGHT0 + lightIndex;
+        glEnable(lightId);
+
+        const si3d_light& l = node.light;
+        const GLfloat diffuse[4] = {
+            l.r * l.intensity, l.g * l.intensity, l.b * l.intensity, 1.0f,
+        };
+        const GLfloat ambient[4] = {
+            l.r * 0.18f, l.g * 0.18f, l.b * 0.18f, 1.0f,
+        };
+
+        glLightfv(lightId, GL_DIFFUSE, diffuse);
+        glLightfv(lightId, GL_AMBIENT, ambient);
+        glLightfv(lightId, GL_SPECULAR, diffuse);
+
+        const float rx = t.rx * 3.14159265f / 180.0f;
+        const float ry = t.ry * 3.14159265f / 180.0f;
+
+        if (l.type == SI3D_LIGHT_DIRECTIONAL) {
+            // Direction comes from the node's rotation.
+            const float dx = std::sin(ry) * std::cos(rx);
+            const float dy = -std::sin(rx);
+            const float dz = -std::cos(ry) * std::cos(rx);
+            const GLfloat position[4] = {-dx, -dy, -dz, 0.0f};  // w=0 => directional
+            glLightfv(lightId, GL_POSITION, position);
+        } else {
+            const GLfloat position[4] = {t.px, t.py, t.pz, 1.0f};
+            glLightfv(lightId, GL_POSITION, position);
+            glLightf(lightId, GL_LINEAR_ATTENUATION, 1.0f / std::max(0.1f, l.range));
+        }
+
+        if (l.type == SI3D_LIGHT_SPOT) {
+            const float rx = t.rx * 3.14159265f / 180.0f;
+            const float ry = t.ry * 3.14159265f / 180.0f;
+            const GLfloat direction[3] = {
+                std::sin(ry) * std::cos(rx),
+                -std::sin(rx),
+                -std::cos(ry) * std::cos(rx),
+            };
+            glLightfv(lightId, GL_SPOT_DIRECTION, direction);
+            glLightf(lightId, GL_SPOT_CUTOFF, l.spot_angle * 0.5f);
+        } else {
+            glLightf(lightId, GL_SPOT_CUTOFF, 180.0f);
+        }
+
+        ++lightIndex;
+    }
+
+    for (int i = lightIndex; i < 8; ++i) {
+        glDisable(GL_LIGHT0 + i);
+    }
+
+    // A little fill light so unlit sides are not pitch black.
+    const GLfloat globalAmbient[4] = {0.16f, 0.17f, 0.20f, 1.0f};
+    glLightModelfv(GL_LIGHT_MODEL_AMBIENT, globalAmbient);
+    glLightModeli(GL_LIGHT_MODEL_TWO_SIDE, GL_FALSE);
+}
+
+// --- hierarchy ---------------------------------------------------------------
+
+// Computes a node's world transform by walking up the parent chain. Scenes are
+// stored flat, so this is where parent -> child composition happens.
+// A small memo cache keeps it linear for deep trees without extra state.
+void computeWorldTransform(const std::vector<si3d_node_snapshot>& nodes, int index,
+                           std::vector<si3d_transform>& cache,
+                           std::vector<char>& resolved) {    if (index < 0 || index >= static_cast<int>(nodes.size())) {
+        return;
+    }
+
+    if (resolved[index]) {
+        return;
+    }
+
+    const si3d_transform& local = nodes[index].transform;
+    const int parent = nodes[index].parent;
+
+    if (parent < 0 || parent >= static_cast<int>(nodes.size())) {
+        cache[index] = local;
+        resolved[index] = 1;
+        return;
+    }
+
+    computeWorldTransform(nodes, parent, cache, resolved);
+
+    const si3d_transform& p = cache[parent];
+    si3d_transform world{};
+
+    // Parent scale applies to the child's local offset, then the child scale
+    // multiplies its own geometry.
+    world.px = p.px + local.px * p.sx;
+    world.py = p.py + local.py * p.sy;
+    world.pz = p.pz + local.pz * p.sz;
+
+    // Rotations simply add: good enough for the editor and intuitive for users.
+    world.rx = p.rx + local.rx;
+    world.ry = p.ry + local.ry;
+    world.rz = p.rz + local.rz;
+
+    world.sx = p.sx * local.sx;
+    world.sy = p.sy * local.sy;
+    world.sz = p.sz * local.sz;
+
+    cache[index] = world;
+    resolved[index] = 1;
+}
+
+void drawSceneNodes(si3d_viewport* vp) {
+    if (vp->scene == nullptr) {
+        // No scene bound yet: keep a simple placeholder visible.
+        glPushMatrix();
+        glTranslatef(-0.5f, 0.0f, -0.5f);
+        glScalef(2.0f, 2.0f, 2.0f);
+        drawUnitCube(0.56f, 0.72f, 0.94f, 1.4f, true);
+        glPopMatrix();
+        return;
+    }
+
+    const int count = si3d_scene_node_count(vp->scene);
+    if (count <= 0) {
+        return;
+    }
+
+    vp->nodeCache.resize(static_cast<size_t>(count));
+    const int copied = si3d_scene_copy_nodes(vp->scene, vp->nodeCache.data(), count);
+    const int selected = si3d_scene_selection(vp->scene);
+
+    // World transforms were composed at the start of the frame.
+    const std::vector<si3d_transform>& world = vp->worldCache;
+
+    for (int i = 0; i < copied; ++i) {
+        const si3d_node_snapshot& node = vp->nodeCache[i];
+        if (!node.active) {
+            continue;
+        }
+
+        const si3d_transform& t = world[static_cast<size_t>(i)];
+
+        glPushMatrix();
+        glTranslatef(t.px, t.py, t.pz);
+        glRotatef(t.rz, 0.0f, 0.0f, 1.0f);
+        glRotatef(t.ry, 0.0f, 1.0f, 0.0f);
+        glRotatef(t.rx, 1.0f, 0.0f, 0.0f);
+        glScalef(t.sx, t.sy, t.sz);
+
+        if (node.mesh != SI3D_MESH_NONE) {
+            drawMesh(node, i == selected);
+        } else {
+            float r = 0.0f, g = 0.0f, b = 0.0f;
+            kindColor(node.kind, r, g, b);
+            drawNodeGizmo(r, g, b, i == selected);
+        }
+
+        glPopMatrix();
+    }
+}
+
+void drawAxisGizmo(int width, int height, float yaw, float pitch) {
+    // Small overlay compass in the bottom-right corner.
+    const int size = 90;
+    glViewport(width - size, 0, size, size);
+    glDisable(GL_DEPTH_TEST);
+
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(-1.35, 1.35, -1.35, 1.35, -10.0, 10.0);
+
+    // Apply only the camera rotation, around a fixed origin: a compass.
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    // Flip Y because the projection here is Y-up in world space already; the
+    // compass reads correctly when the same rotation as the camera is applied.
+    float rot[16];
+    buildCameraRotation(yaw, pitch, rot);
+    glMultMatrixf(rot);
+
+    glLineWidth(2.0f);
+    drawAxisLine({0, 0, 0}, {1, 0, 0}, 0.84f, 0.35f, 0.42f);
+    drawAxisLine({0, 0, 0}, {0, 1, 0}, 0.44f, 0.76f, 0.44f);
+    drawAxisLine({0, 0, 0}, {0, 0, 1}, 0.35f, 0.56f, 0.84f);
+    glLineWidth(1.0f);
+
+    glEnable(GL_DEPTH_TEST);
+}
+
+void renderFrame(si3d_viewport* vp) {
+    if (vp == nullptr || vp->rc == nullptr) {
+        return;
+    }
+
+    if (!wglMakeCurrent(vp->dc, vp->rc)) {
+        return;
+    }
+
+    // Snapshot shared state once, so the whole frame is consistent.
+    int width = 0;
+    int height = 0;
+    float yaw = 0.0f, pitch = 0.0f, distance = 10.0f;
+
+    EnterCriticalSection(&vp->lock);
+    width = vp->width;
+    height = vp->height;
+    yaw = vp->yaw;
+    pitch = vp->pitch;
+    distance = vp->distance;
+    vp->dirty = false;
+    LeaveCriticalSection(&vp->lock);
+
+    if (width <= 0 || height <= 0) {
+        return;
+    }
+
+    glViewport(0, 0, width, height);
+    glClearColor(0.102f, 0.110f, 0.125f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    // Soft radial backdrop so the empty scene does not look flat.
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(0.0, 1.0, 0.0, 1.0, -1.0, 1.0);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    glDisable(GL_DEPTH_TEST);
+
+    glBegin(GL_QUADS);
+    glColor3f(0.078f, 0.086f, 0.098f);
+    glVertex2f(0.0f, 0.0f);
+    glVertex2f(1.0f, 0.0f);
+    glColor3f(0.129f, 0.141f, 0.161f);
+    glVertex2f(1.0f, 1.0f);
+    glVertex2f(0.0f, 1.0f);
+    glEnd();
+
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glEnable(GL_LINE_SMOOTH);
+
+    applyProjection(width, height);
+    applyCamera(yaw, pitch, distance);
+
+    // Snapshot nodes once so lighting and geometry agree for the whole frame.
+    if (vp->scene != nullptr) {
+        const int count = si3d_scene_node_count(vp->scene);
+        if (count > 0) {
+            vp->nodeCache.resize(static_cast<size_t>(count));
+            si3d_scene_copy_nodes(vp->scene, vp->nodeCache.data(), count);
+
+            // Compose parent transforms into world space once per frame.
+            vp->worldCache.resize(static_cast<size_t>(count));
+            vp->resolved.assign(static_cast<size_t>(count), 0);
+            for (int i = 0; i < count; ++i) {
+                computeWorldTransform(vp->nodeCache, i, vp->worldCache, vp->resolved);
+            }
+
+            applyLights(vp->nodeCache, vp->worldCache);
+
+            // Shadows first, flat on the ground, before the lit pass.
+            glDisable(GL_LIGHTING);
+            for (int i = 0; i < count; ++i) {
+                if (vp->nodeCache[i].active) {
+                    drawBlobShadow(vp->worldCache[i], vp->nodeCache[i].mesh);
+                }
+            }
+        }
+    }
+
+    drawGrid();
+    drawWorldAxes();
+    drawSceneNodes(vp);
+
+    glDisable(GL_LIGHTING);
+    drawAxisGizmo(width, height, yaw, pitch);
+
+    SwapBuffers(vp->dc);
+    wglMakeCurrent(nullptr, nullptr);
+}
+
+void rendererThread(si3d_viewport* vp) {
+    if (!wglMakeCurrent(vp->dc, vp->rc)) {
+        setError("wglMakeCurrent failed on render thread");
+        vp->running = false;
+        return;
+    }
+
+    // Report an upper bound on the GL version to help diagnosing drivers.
+    const char* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+    (void)renderer;
+
+    // Procedural meshes are uploaded lazily on the render thread, once the
+    // context is guaranteed current.
+    si3d_gl::buildAllMeshes();
+
+    vp->ready = true;
+
+    while (vp->running.load(std::memory_order_relaxed)) {
+        const auto frameStart = GetTickCount64();
+        renderFrame(vp);
+
+        // Measure the real presentation rate for the editor status bar.
+        static thread_local int frames = 0;
+        static thread_local unsigned long long windowStart = GetTickCount64();
+        ++frames;
+        const auto now = GetTickCount64();
+        if (now - windowStart >= 500) {
+            vp->fps.store(static_cast<float>(frames) * 1000.0f / static_cast<float>(now - windowStart),
+                          std::memory_order_relaxed);
+            frames = 0;
+            windowStart = now;
+        }
+
+        // Pace the thread near 60 Hz. Windows timer granularity is coarse, so
+        // subtract the time actually spent rendering instead of a fixed sleep.
+        constexpr unsigned long long kTargetMs = 16;
+        const auto frameCost = GetTickCount64() - frameStart;
+        if (frameCost < kTargetMs) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(kTargetMs - frameCost));
+        }
+    }
+
+    wglMakeCurrent(nullptr, nullptr);
+}
+
+}  // namespace
+
+extern "C" {
+
+si3d_viewport* si3d_viewport_create(void* hwnd, int width, int height) {
+    if (hwnd == nullptr) {
+        setError("viewport: HWND is null");
+        return nullptr;
+    }
+
+    auto* vp = new si3d_viewport();
+    InitializeCriticalSection(&vp->lock);
+    vp->lockReady = true;
+
+    vp->hwnd = static_cast<HWND>(hwnd);
+    vp->width = width;
+    vp->height = height;
+    vp->dc = GetDC(vp->hwnd);
+
+    if (vp->dc == nullptr) {
+        setError("viewport: GetDC failed");
+        si3d_viewport_destroy(vp);
+        return nullptr;
+    }
+
+    if (!ensurePixelFormat(vp->dc)) {
+        si3d_viewport_destroy(vp);
+        return nullptr;
+    }
+
+    vp->rc = wglCreateContext(vp->dc);
+    if (vp->rc == nullptr) {
+        setError("viewport: wglCreateContext failed");
+        si3d_viewport_destroy(vp);
+        return nullptr;
+    }
+
+    vp->running = true;
+    vp->thread = std::thread(rendererThread, vp);
+
+    // Give the render thread a moment to make its context current; without
+    // this the first UI-side resize can race the very first frame.
+    for (int i = 0; i < 100 && !vp->ready.load(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+
+    if (!vp->ready.load()) {
+        setError(g_error[0] != '\0' ? g_error : "viewport: render thread did not start");
+        si3d_viewport_destroy(vp);
+        return nullptr;
+    }
+
+    return vp;
+}
+
+void si3d_viewport_destroy(si3d_viewport* vp) {
+    if (vp == nullptr) {
+        return;
+    }
+
+    vp->running = false;
+    if (vp->thread.joinable()) {
+        vp->thread.join();
+    }
+
+    // Never let the render thread keep a stale scene pointer alive.
+    vp->scene = nullptr;
+    vp->nodeCache.clear();
+
+    // Mesh data is CPU-side only, but release it with the owner thread.
+    if (vp->rc != nullptr) {
+        wglMakeCurrent(vp->dc, vp->rc);
+        si3d_gl::releaseAllMeshes();
+        wglMakeCurrent(nullptr, nullptr);
+    }
+
+    if (vp->rc != nullptr) {
+        wglMakeCurrent(nullptr, nullptr);
+        wglDeleteContext(vp->rc);
+        vp->rc = nullptr;
+    }
+
+    if (vp->dc != nullptr && vp->hwnd != nullptr) {
+        ReleaseDC(vp->hwnd, vp->dc);
+        vp->dc = nullptr;
+    }
+
+    if (vp->lockReady) {
+        DeleteCriticalSection(&vp->lock);
+        vp->lockReady = false;
+    }
+
+    delete vp;
+}
+
+void si3d_viewport_render(si3d_viewport* vp) {
+    // Rendering happens continuously on the dedicated thread; this is a no-op
+    // kept in the API so the host can force an extra frame if it ever needs to.
+    (void)vp;
+}
+
+void si3d_viewport_resize(si3d_viewport* vp, int width, int height) {
+    if (vp == nullptr || !vp->lockReady) {
+        return;
+    }
+
+    if (width < 1) width = 1;
+    if (height < 1) height = 1;
+
+    EnterCriticalSection(&vp->lock);
+    vp->width = width;
+    vp->height = height;
+    vp->dirty = true;
+    LeaveCriticalSection(&vp->lock);
+}
+
+void si3d_viewport_orbit(si3d_viewport* vp, float dx, float dy) {
+    if (vp == nullptr || !vp->lockReady) {
+        return;
+    }
+
+    EnterCriticalSection(&vp->lock);
+    vp->yaw -= dx * 0.01f;
+    vp->pitch -= dy * 0.01f;
+    if (vp->pitch > 1.4f) vp->pitch = 1.4f;
+    if (vp->pitch < -1.4f) vp->pitch = -1.4f;
+    vp->dirty = true;
+    LeaveCriticalSection(&vp->lock);
+}
+
+void si3d_viewport_zoom(si3d_viewport* vp, float delta) {
+    if (vp == nullptr || !vp->lockReady) {
+        return;
+    }
+
+    EnterCriticalSection(&vp->lock);
+    vp->distance *= (delta > 0.0f) ? 0.9f : 1.1f;
+    if (vp->distance < 2.5f) vp->distance = 2.5f;
+    if (vp->distance > 40.0f) vp->distance = 40.0f;
+    vp->dirty = true;
+    LeaveCriticalSection(&vp->lock);
+}
+
+void si3d_viewport_reset_camera(si3d_viewport* vp) {
+    if (vp == nullptr || !vp->lockReady) {
+        return;
+    }
+
+    EnterCriticalSection(&vp->lock);
+    vp->yaw = -0.62f;
+    vp->pitch = 0.48f;
+    vp->distance = 9.5f;
+    vp->dirty = true;
+    LeaveCriticalSection(&vp->lock);
+}
+
+void si3d_viewport_set_scene(si3d_viewport* vp, void* scene) {
+    if (vp == nullptr) {
+        return;
+    }
+    // The scene pointer is only read on the render thread and the editor keeps
+    // the scene alive for the whole session, so no extra synchronisation here.
+    vp->scene = static_cast<si3d_scene*>(scene);
+}
+
+int si3d_viewport_is_ready(si3d_viewport* vp) {
+    return (vp != nullptr && vp->ready.load()) ? 1 : 0;
+}
+
+float si3d_viewport_fps(si3d_viewport* vp) {
+    return vp != nullptr ? vp->fps.load(std::memory_order_relaxed) : 0.0f;
+}
+
+const char* si3d_viewport_error(void) {
+    return g_error;
+}
+
+}  // extern "C"

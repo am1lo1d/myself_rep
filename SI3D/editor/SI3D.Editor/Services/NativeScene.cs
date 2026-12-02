@@ -1,0 +1,352 @@
+using System.Runtime.InteropServices;
+using SI3D.Editor.Models;
+
+namespace SI3D.Editor.Services;
+
+/// <summary>
+/// Managed wrapper around the native scene graph (si3d.dll).
+/// The editor mirrors the native nodes into <see cref="SceneNode"/> objects so
+/// panels keep working with INotifyPropertyChanged, while the renderer reads the
+/// authoritative native copy every frame.
+/// </summary>
+public static class NativeScene
+{
+    private const string Dll = "si3d";
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Transform
+    {
+        public float Px, Py, Pz;
+        public float Rx, Ry, Rz;
+        public float Sx, Sy, Sz;
+
+        public static Transform Identity => new() { Sx = 1, Sy = 1, Sz = 1 };
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct NativeMaterial
+    {
+        public float R, G, B;
+        public float Metallic;
+        public float Roughness;
+        public float Emissive;
+        public float Opacity;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct NativeLight
+    {
+        public int Type;
+        public float R, G, B;
+        public float Intensity;
+        public float Range;
+        public float SpotAngle;
+    }
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr si3d_scene_create();
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void si3d_scene_destroy(IntPtr scene);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void si3d_scene_clear(IntPtr scene);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int si3d_scene_add_node(IntPtr scene, int parent, IntPtr name, int kind);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int si3d_scene_node_count(IntPtr scene);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int si3d_scene_node_parent(IntPtr scene, int index);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int si3d_scene_node_kind(IntPtr scene, int index);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int si3d_scene_node_active(IntPtr scene, int index);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void si3d_scene_set_active(IntPtr scene, int index, int active);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr si3d_scene_node_name(IntPtr scene, int index);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void si3d_scene_set_name(IntPtr scene, int index, IntPtr name);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void si3d_scene_get_transform(IntPtr scene, int index, out Transform t);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void si3d_scene_set_transform(IntPtr scene, int index, ref Transform t);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void si3d_scene_set_selection(IntPtr scene, int index);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void si3d_scene_set_mesh(IntPtr scene, int index, int mesh);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int si3d_scene_get_mesh(IntPtr scene, int index);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void si3d_scene_set_material(IntPtr scene, int index, ref NativeMaterial m);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void si3d_scene_get_material(IntPtr scene, int index, out NativeMaterial m);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void si3d_scene_set_light(IntPtr scene, int index, ref NativeLight l);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void si3d_scene_get_light(IntPtr scene, int index, out NativeLight l);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int si3d_scene_remove_node(IntPtr scene, int index);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int si3d_scene_save(IntPtr scene, IntPtr path);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int si3d_scene_load(IntPtr scene, IntPtr path);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr si3d_scene_error();
+
+    private static IntPtr _scene = IntPtr.Zero;
+
+    public static bool IsAvailable => _scene != IntPtr.Zero;
+
+    public static IntPtr Handle => _scene;
+
+    /// <summary>Creates the native scene. Safe to call more than once.</summary>
+    public static bool Initialize()
+    {
+        if (_scene != IntPtr.Zero)
+        {
+            return true;
+        }
+
+        try
+        {
+            _scene = si3d_scene_create();
+        }
+        catch (Exception ex)
+        {
+            LogService.Warn($"NativeScene: {ex.Message}");
+            _scene = IntPtr.Zero;
+        }
+
+        return _scene != IntPtr.Zero;
+    }
+
+    public static void Shutdown()
+    {
+        if (_scene == IntPtr.Zero)
+        {
+            return;
+        }
+
+        si3d_scene_destroy(_scene);
+        _scene = IntPtr.Zero;
+    }
+
+    public static int AddNode(int parent, string name, SceneNodeKind kind)
+    {
+        if (_scene == IntPtr.Zero)
+        {
+            return -1;
+        }
+
+        var namePtr = Marshal.StringToHGlobalAnsi(name);
+        try
+        {
+            return si3d_scene_add_node(_scene, parent, namePtr, (int)kind);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(namePtr);
+        }
+    }
+
+    public static int NodeCount => _scene != IntPtr.Zero ? si3d_scene_node_count(_scene) : 0;
+
+    public static int GetParent(int index)
+        => _scene != IntPtr.Zero ? si3d_scene_node_parent(_scene, index) : -1;
+
+    public static int GetNodeKind(int index)
+        => _scene != IntPtr.Zero ? si3d_scene_node_kind(_scene, index) : 0;
+
+    public static string GetName(int index)
+    {
+        if (_scene == IntPtr.Zero)
+        {
+            return string.Empty;
+        }
+        return Marshal.PtrToStringAnsi(si3d_scene_node_name(_scene, index)) ?? string.Empty;
+    }
+
+    public static void SetName(int index, string name)
+    {
+        if (_scene == IntPtr.Zero)
+        {
+            return;
+        }
+        var namePtr = Marshal.StringToHGlobalAnsi(name);
+        try
+        {
+            si3d_scene_set_name(_scene, index, namePtr);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(namePtr);
+        }
+    }
+
+    public static bool GetActive(int index) => _scene != IntPtr.Zero && si3d_scene_node_active(_scene, index) != 0;
+
+    public static void SetActive(int index, bool active)
+    {
+        if (_scene != IntPtr.Zero)
+        {
+            si3d_scene_set_active(_scene, index, active ? 1 : 0);
+        }
+    }
+
+    public static Transform GetTransform(int index)
+    {
+        if (_scene == IntPtr.Zero)
+        {
+            return Transform.Identity;
+        }
+        si3d_scene_get_transform(_scene, index, out var t);
+        return t;
+    }
+
+    public static void SetTransform(int index, Transform t)
+    {
+        if (_scene != IntPtr.Zero)
+        {
+            si3d_scene_set_transform(_scene, index, ref t);
+        }
+    }
+
+    public static void SetSelection(int index)
+    {
+        if (_scene != IntPtr.Zero)
+        {
+            si3d_scene_set_selection(_scene, index);
+        }
+    }
+
+    public static void SetMesh(int index, int mesh)
+    {
+        if (_scene != IntPtr.Zero)
+        {
+            si3d_scene_set_mesh(_scene, index, mesh);
+        }
+    }
+
+    public static int GetMesh(int index)
+        => _scene != IntPtr.Zero ? si3d_scene_get_mesh(_scene, index) : 0;
+
+    public static void SetMaterial(int index, NativeMaterial material)
+    {
+        if (_scene != IntPtr.Zero)
+        {
+            si3d_scene_set_material(_scene, index, ref material);
+        }
+    }
+
+    public static NativeMaterial GetMaterial(int index)
+    {
+        if (_scene == IntPtr.Zero)
+        {
+            return default;
+        }
+        si3d_scene_get_material(_scene, index, out var m);
+        return m;
+    }
+
+    public static void SetLight(int index, NativeLight light)
+    {
+        if (_scene != IntPtr.Zero)
+        {
+            si3d_scene_set_light(_scene, index, ref light);
+        }
+    }
+
+    public static NativeLight GetLight(int index)
+    {
+        if (_scene == IntPtr.Zero)
+        {
+            return default;
+        }
+        si3d_scene_get_light(_scene, index, out var l);
+        return l;
+    }
+
+    public static int RemoveNode(int index)
+        => _scene != IntPtr.Zero ? si3d_scene_remove_node(_scene, index) : 0;
+
+    public static bool Save(string path)
+    {
+        if (_scene == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        var pathPtr = Marshal.StringToHGlobalAnsi(path);
+        try
+        {
+            var ok = si3d_scene_save(_scene, pathPtr) == 0;
+            if (!ok)
+            {
+                LogService.Error($"Scene save failed: {LastError}");
+            }
+            return ok;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(pathPtr);
+        }
+    }
+
+    public static bool Load(string path)
+    {
+        if (_scene == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        var pathPtr = Marshal.StringToHGlobalAnsi(path);
+        try
+        {
+            var ok = si3d_scene_load(_scene, pathPtr) == 0;
+            if (!ok)
+            {
+                LogService.Error($"Scene load failed: {LastError}");
+            }
+            return ok;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(pathPtr);
+        }
+    }
+
+    public static void Clear()
+    {
+        if (_scene != IntPtr.Zero)
+        {
+            si3d_scene_clear(_scene);
+        }
+    }
+
+    public static string LastError
+        => _scene != IntPtr.Zero
+            ? Marshal.PtrToStringAnsi(si3d_scene_error()) ?? string.Empty
+            : "native scene unavailable";
+}

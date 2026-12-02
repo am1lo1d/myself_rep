@@ -1,0 +1,29 @@
+# Build output
+bin/
+obj/
+build/
+*.obj
+*.pdb
+*.ilk
+*.exe
+*.dll
+*.lib
+*.exp
+
+# Generated from .nc sources - build artefacts, not sources.
+*.g.cs
+
+# IDE
+.vs/
+.idea/
+*.user
+*.suo
+
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Projects cache
+projects/*/Library/
+projects/*/Temp/

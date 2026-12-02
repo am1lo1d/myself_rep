@@ -1,0 +1,36 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!--
+        Vector icons. Each Geometry is drawn inside a 16x16 box and painted with
+        a Foreground brush by the control that uses it.
+    -->
+
+    <Geometry x:Key="Icon.Play">M4,2 L14,8 L4,14 Z</Geometry>
+    <Geometry x:Key="Icon.Pause">M4,2 H7 V14 H4 Z M9,2 H12 V14 H9 Z</Geometry>
+    <Geometry x:Key="Icon.Stop">M3,3 H13 V13 H3 Z</Geometry>
+    <Geometry x:Key="Icon.Step">M3,3 L10,8 L3,13 Z M11,3 H13 V13 H11 Z</Geometry>
+
+    <Geometry x:Key="Icon.Move">M8,1 L10.5,4 H9 V7 H12 V5.5 L15,8 L12,10.5 V9 H9 V12 H10.5 L8,15 L5.5,12 H7 V9 H4 V10.5 L1,8 L4,5.5 V7 H7 V4 H5.5 Z</Geometry>
+    <Geometry x:Key="Icon.Rotate">M8,1.5 A6.5,6.5 0 1 0 14.5,8 H12.2 A4.2,4.2 0 1 1 8,3.8 V6.3 L11.2,3.1 L8,0 Z</Geometry>
+    <Geometry x:Key="Icon.Scale">M2,14 V8 L4.5,10.5 L10.5,4.5 L8,2 H14 V8 L11.5,5.5 L5.5,11.5 Z</Geometry>
+
+    <Geometry x:Key="Icon.Add">M7,2 H9 V7 H14 V9 H9 V14 H7 V9 H2 V7 H7 Z</Geometry>
+    <Geometry x:Key="Icon.Folder">M1,3 H6 L7.5,4.5 H15 V13 H1 Z</Geometry>
+    <Geometry x:Key="Icon.Save">M2,2 H11 L14,5 V14 H2 Z M4,2 V6 H10 V2 M4,9 H12 V13 H4 Z</Geometry>
+    <Geometry x:Key="Icon.Search">M7,1 A6,6 0 1 0 7,13 A6,6 0 1 0 7,1 Z M7,3 A4,4 0 1 1 7,11 A4,4 0 1 1 7,3 Z M11.2,10.4 L15,14.2 L14,15.2 L10.4,11.4 Z</Geometry>
+
+    <Geometry x:Key="Icon.Cube">M8,1 L15,5 V11 L8,15 L1,11 V5 Z M8,1 L8,8 M8,8 L15,5 M8,8 L1,5</Geometry>
+    <Geometry x:Key="Icon.Light">M8,1 A4,4 0 0 0 4,5 C4,7 5,8 5,9.5 H11 C11,8 12,7 12,5 A4,4 0 0 0 8,1 Z M6,11 H10 M6.5,13 H9.5</Geometry>
+    <Geometry x:Key="Icon.Camera">M1,4 H5 L6.5,2.5 H10 L11.5,4 H15 V13 H1 Z M8,5.5 A3,3 0 1 0 8,11.5 A3,3 0 1 0 8,5.5 Z</Geometry>
+    <Geometry x:Key="Icon.Script">M3,1 H11 L14,4 V15 H3 Z M10,1 V5 H14</Geometry>
+    <Geometry x:Key="Icon.Trash">M4,4 H12 L11,15 H5 Z M2,4 H14 M6,4 V2 H10 V4</Geometry>
+    <Geometry x:Key="Icon.Eye">M1,8 C3,4 5.5,2.5 8,2.5 C10.5,2.5 13,4 15,8 C13,12 10.5,13.5 8,13.5 C5.5,13.5 3,12 1,8 Z M8,5 A3,3 0 1 1 8,11 A3,3 0 1 1 8,5 Z</Geometry>
+    <Geometry x:Key="Icon.Lock">M4,7 V5 A4,4 0 0 1 12,5 V7 M3,7 H13 V15 H3 Z</Geometry>
+    <Geometry x:Key="Icon.Settings">M8,1 A2,2 0 0 1 10,3 L10,3.6 L11.2,4.3 L11.7,3.9 A2,2 0 0 1 14.5,6.7 L14.1,7.2 L14.8,8.4 L15.4,8.4 A2,2 0 0 1 15.4,11.6 L14.8,11.6 L14.1,12.8 L14.5,13.3 A2,2 0 0 1 11.7,16.1 L11.2,15.7 L10,16.4 L10,17 A2,2 0 0 1 6,17 L6,16.4 L4.8,15.7 L4.3,16.1 A2,2 0 0 1 1.5,13.3 L1.9,12.8 L1.2,11.6 L0.6,11.6 A2,2 0 0 1 0.6,8.4 L1.2,8.4 L1.9,7.2 L1.5,6.7 A2,2 0 0 1 4.3,3.9 L4.8,4.3 L6,3.6 L6,3 A2,2 0 0 1 8,1 Z</Geometry>
+
+    <Geometry x:Key="Icon.Window">M1,2 H15 V14 H1 Z M1,5 H15 M3,3.5 H4 M5,3.5 H6</Geometry>
+    <Geometry x:Key="Icon.Grid">M1,1 H15 V15 H1 Z M1,5.7 H15 M1,10.3 H15 M5.7,1 V15 M10.3,1 V15</Geometry>
+    <Geometry x:Key="Icon.Layers">M8,1 L15,5 L8,9 L1,5 Z M1,8 L8,12 L15,8 M1,11 L8,15 L15,11</Geometry>
+
+</ResourceDictionary>

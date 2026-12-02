@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SampleScripts</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\runtime\SI3D.Runtime\SI3D.Runtime.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Compile the C# generated from the .nc examples. If the generator emits
+         invalid code, this build fails — that is the contract test. -->
+    <Compile Include="..\..\examples\*.g.cs" />
+  </ItemGroup>
+
+</Project>
