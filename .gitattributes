@@ -1,8 +1,13 @@
-# Language detection for GitHub.
-# SE3D is C++ / C# / C. Mark generated and helper files so the repository
-# language bar reflects the real code.
+# SE3D language detection.
+#
+# SE3D is C++ / C / C#. The nc compiler has its own language, but forks of this
+# repository usually add other projects on separate branches, so keep detection
+# explicit and do not let helper assets skew the bar.
 
-*.nc     linguist-language=C
-*.g.cs   linguist-generated=true
-*.ico    binary
-*.png    binary
+*.nc        linguist-language=C
+*.g.cs      linguist-generated=true
+*.ico       binary
+*.png       binary
+
+# The nc sources are the compiler's input format, not the engine language.
+examples/*.nc linguist-detectable=true
