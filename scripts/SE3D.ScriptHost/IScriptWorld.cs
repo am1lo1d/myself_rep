@@ -20,11 +20,27 @@ public interface IScriptWorld
     /// <summary>All node indices carrying a tag.</summary>
     IReadOnlyList<int> QueryTag(string tag);
 
+    /// <summary>True when the node carries the tag.</summary>
+    bool HasTag(int node, string tag);
+
+    /// <summary>Every tag on a node.</summary>
+    IReadOnlyList<string> GetTags(int node);
+
+    /// <summary>Total node count, used for contact checks.</summary>
+    int NodeCount { get; }
+
+    /// <summary>Duplicates a node (with children) and returns the new index, or -1.</summary>
+    int Duplicate(int node, string newName);
+
     (float X, float Y, float Z) GetPosition(int node);
     void SetPosition(int node, float x, float y, float z);
 
     (float X, float Y, float Z) GetRotation(int node);
     void SetRotation(int node, float x, float y, float z);
+
+    /// <summary>Rotation of a node the camera should follow, used by main_cam.</summary>
+    (float X, float Y, float Z) GetMainCameraRotation();
+    void SetMainCameraRotation(float x, float y, float z);
 
     void SetActive(int node, bool active);
     bool IsActive(int node);

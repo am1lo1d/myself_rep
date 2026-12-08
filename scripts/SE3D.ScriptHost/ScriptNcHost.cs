@@ -50,7 +50,6 @@ public sealed class ScriptNcHost : INcHost
         _pressed.Clear();
         _released.Clear();
     }
-
     public bool InputHeld(string keyOrButton) => _held.Contains(keyOrButton);
     public bool InputPressed(string keyOrButton) => _pressed.Contains(keyOrButton);
     public bool InputReleased(string keyOrButton) => _released.Contains(keyOrButton);
@@ -126,17 +125,23 @@ public sealed class ScriptNcHost : INcHost
 
         var (px, py, pz) = _world.GetPosition(node);
 
-        // Directions are world-relative for now; main_cam relative movement
-        // lands with the camera work.
+        // Directions are relative to the main camera so "forward" matches the
+        // view, which is what a player expects.
+        var (camYaw, _, _) = _world.GetMainCameraRotation();
+        var yaw = camYaw * MathF.PI / 180f;
+        var sin = MathF.Sin(yaw);
+        var cos = MathF.Cos(yaw);
+
         var step = speed * Math.Max(DeltaTime, 0f);
+
         switch (direction.Index)
         {
-            case 0: pz += step; break;   // forward
-            case 1: pz -= step; break;   // backward
-            case 2: px -= step; break;   // left
-            case 3: px += step; break;   // right
-            case 4: py += step; break;   // up
-            case 5: py -= step; break;   // down
+            case 0: px += sin * step; pz += cos * step; break;   // forward
+            case 1: px -= sin * step; pz -= cos * step; break;   // backward
+            case 2: px -= cos * step; pz += sin * step; break;   // left
+            case 3: px += cos * step; pz -= sin * step; break;   // right
+            case 4: py += step; break;                            // up
+            case 5: py -= step; break;                            // down
         }
 
         _world.SetPosition(node, px, py, pz);
@@ -155,13 +160,54 @@ public sealed class ScriptNcHost : INcHost
 
     public void MoveCam(Vector3 direction)
     {
-        // Camera control is a follow-up; keep the call safe.
+        // Point the main camera at a world position: compute yaw and pitch from
+        // the current camera position toward the target.
+        var (cx, cy, cz) = _world.GetMainCameraRotation();
+        _ = cx; _ = cy; _ = cz;
+
+        var (px, py, pz) = _world.GetPosition(_cameraNode);
+
+        var dx = direction.X - px;
+        var dy = direction.Y - py;
+        var dz = direction.Z - pz;
+
+        var yaw = MathF.Atan2(dx, dz) * 180f / MathF.PI;
+        var distance = MathF.Sqrt(dx * dx + dz * dz);
+        var pitch = -MathF.Atan2(dy, distance) * 180f / MathF.PI;
+
+        _world.SetMainCameraRotation(pitch, yaw, 0f);
     }
+
+    private int _cameraNode = -1;
 
     public NcObject? Spawn(string prefab, float x, float y, float z)
     {
-        _world.Console($"[script] spawn '{prefab}' at {x:0.##},{y:0.##},{z:0.##}");
-        return null;
+        // Look for a node with this name or tag to use as the template.
+        var template = _world.FindNode(prefab);
+        if (template < 0)
+        {
+            var tagged = _world.QueryTag(prefab);
+            if (tagged.Count > 0)
+            {
+                template = tagged[0];
+            }
+        }
+
+        if (template < 0)
+        {
+            _world.Console($"[script] spawn: no template named '{prefab}'");
+            return null;
+        }
+
+        var copy = _world.Duplicate(template, prefab);
+        if (copy < 0)
+        {
+            return null;
+        }
+
+        _world.SetPosition(copy, x, y, z);
+        _world.SetActive(copy, true);
+        return new NcObject(copy);
     }
 
     public void Destroy(NcObject target)
@@ -229,8 +275,30 @@ public sealed class ScriptNcHost : INcHost
 
     public bool Touching(NcObject self, string tagName)
     {
-        _ = self;
-        _ = tagName;
+        if (!_world.Exists(self.Id))
+        {
+            return false;
+        }
+
+        var (sx, sy, sz) = _world.GetPosition(self.Id);
+        var candidates = _world.QueryTag(tagName);
+
+        // Simple proximity test: within one unit on every axis. A real collider
+        // pass replaces this without changing script code.
+        foreach (var node in candidates)
+        {
+            if (node == self.Id)
+            {
+                continue;
+            }
+
+            var (x, y, z) = _world.GetPosition(node);
+            if (MathF.Abs(x - sx) <= 1f && MathF.Abs(y - sy) <= 1f && MathF.Abs(z - sz) <= 1f)
+            {
+                return true;
+            }
+        }
+
         return false;
     }
 }

@@ -193,6 +193,13 @@ public sealed class EditorState
                 NativeScene.SetScript(node.Index, node.ScriptPath);
                 IsDirty = true;
             }
+
+            if (e.PropertyName == nameof(SceneNode.Tags) &&
+                NativeScene.IsAvailable && node.Index >= 0)
+            {
+                NativeScene.SetTags(node.Index, node.Tags);
+                IsDirty = true;
+            }
         };
     }
 
@@ -334,6 +341,7 @@ public sealed class EditorState
             // sync handlers do not write straight back into the native scene.
             node.ApplyNativeMesh((MeshKind)NativeScene.GetMesh(i));
             node.ApplyNativeScript(NativeScene.GetScript(i));
+            node.ApplyNativeTags(NativeScene.GetTags(i));
 
             var material = NativeScene.GetMaterial(i);
             node.Material.ApplyNative(material);

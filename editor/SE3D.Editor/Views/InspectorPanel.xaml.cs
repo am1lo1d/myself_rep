@@ -77,6 +77,7 @@ public partial class InspectorPanel : UserControl
 
         ContentRoot.Children.Add(BuildRendererSection(node));
         ContentRoot.Children.Add(BuildScriptSection(node));
+        ContentRoot.Children.Add(BuildTagsSection(node));
         ContentRoot.Children.Add(BuildPlaceholder("Collider", "Physics component - coming in M4"));
         ContentRoot.Children.Add(BuildAddComponentButton());
     }
@@ -186,6 +187,40 @@ public partial class InspectorPanel : UserControl
                 Margin = new Thickness(0, 3, 0, 0),
             });
         }
+
+        return stack;
+    }
+
+    // --- tags -------------------------------------------------------------
+
+    private static UIElement BuildTagsSection(SceneNode node)
+    {
+        var stack = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+
+        stack.Children.Add(new TextBlock
+        {
+            Text = "TAGS",
+            Style = (Style)Application.Current.Resources["Text.Section"],
+            Margin = new Thickness(0, 0, 0, 4),
+        });
+
+        var box = new TextBox
+        {
+            Text = node.Tags,
+            FontSize = 11.5,
+            Padding = new Thickness(5, 3, 5, 3),
+            ToolTip = "Comma separated, for example: coin, pickup",
+        };
+        box.TextChanged += (_, _) => node.Tags = box.Text;
+        stack.Children.Add(box);
+
+        stack.Children.Add(new TextBlock
+        {
+            Text = "Used by trigger(), collision(), exit() and for_each().",
+            Style = (Style)Application.Current.Resources["Text.Faint"],
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 3, 0, 0),
+        });
 
         return stack;
     }

@@ -187,6 +187,14 @@ public sealed class SceneNode : ObservableObject
 
     private MeshKind _mesh = MeshKind.None;
     private string _scriptPath = string.Empty;
+    private string _tags = string.Empty;
+
+    /// <summary>Comma-separated tags used by collisions and for_each.</summary>
+    public string Tags
+    {
+        get => _tags;
+        set => Set(ref _tags, value ?? string.Empty);
+    }
 
     /// <summary>Relative path of the .nc script attached to this node, or empty.</summary>
     public string ScriptPath
@@ -284,6 +292,9 @@ public sealed class SceneNode : ObservableObject
 
     /// <summary>Sets the script path without notifying (used when loading a scene).</summary>
     public void ApplyNativeScript(string path) => _scriptPath = path ?? string.Empty;
+
+    /// <summary>Sets tags without notifying (used when loading a scene).</summary>
+    public void ApplyNativeTags(string tags) => _tags = tags ?? string.Empty;
 
     /// <summary>
     /// Updates the position silently, without raising change notifications.

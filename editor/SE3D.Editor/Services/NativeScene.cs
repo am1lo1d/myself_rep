@@ -89,6 +89,12 @@ public static class NativeScene
     private static extern void se3d_scene_set_script(IntPtr scene, int index, IntPtr path);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr se3d_scene_get_tags(IntPtr scene, int index);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void se3d_scene_set_tags(IntPtr scene, int index, IntPtr tags);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern void se3d_scene_set_selection(IntPtr scene, int index);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
@@ -265,6 +271,33 @@ public static class NativeScene
             return string.Empty;
         }
         return Marshal.PtrToStringAnsi(se3d_scene_get_script(_scene, index)) ?? string.Empty;
+    }
+
+    public static string GetTags(int index)
+    {
+        if (_scene == IntPtr.Zero)
+        {
+            return string.Empty;
+        }
+        return Marshal.PtrToStringAnsi(se3d_scene_get_tags(_scene, index)) ?? string.Empty;
+    }
+
+    public static void SetTags(int index, string tags)
+    {
+        if (_scene == IntPtr.Zero)
+        {
+            return;
+        }
+
+        var ptr = Marshal.StringToHGlobalAnsi(tags ?? string.Empty);
+        try
+        {
+            se3d_scene_set_tags(_scene, index, ptr);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(ptr);
+        }
     }
 
     public static void SetScript(int index, string path)

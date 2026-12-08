@@ -13,6 +13,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -25,6 +26,7 @@ namespace {
 thread_local char g_error[512] = {0};
 thread_local char g_nameBuffer[128] = {0};
 thread_local char g_scriptBuffer[512] = {0};
+thread_local char g_tagsBuffer[256] = {0};
 
 void setError(const char* message) {
     std::snprintf(g_error, sizeof(g_error), "%s", message != nullptr ? message : "");
@@ -39,6 +41,7 @@ struct se3d_scene {
         bool           active = true;
         std::string    name = "GameObject";
         std::string    script;
+        std::string    tags;
         se3d_transform transform{0, 0, 0, 0, 0, 0, 1, 1, 1};
         int            mesh = SE3D_MESH_NONE;
         se3d_material  material{0.56f, 0.72f, 0.94f, 0.0f, 0.55f, 0.0f, 1.0f};
@@ -471,6 +474,11 @@ void readAppearance(se3d_scene* scene, int index, const JsonValue& object) {
         se3d_scene_set_script(scene, index, script->text.c_str());
     }
 
+    const JsonValue* tags = findKey(object, "tags");
+    if (tags != nullptr && tags->type == JsonValue::String && !tags->text.empty()) {
+        se3d_scene_set_tags(scene, index, tags->text.c_str());
+    }
+
     const JsonValue* mesh = findKey(object, "mesh");
     if (mesh != nullptr && mesh->type == JsonValue::String) {
         se3d_scene_set_mesh(scene, index, meshFromName(mesh->text));
@@ -707,6 +715,131 @@ void se3d_scene_set_script(se3d_scene* scene, int index, const char* path) {
     scene->nodes[index].script = (path != nullptr) ? path : "";
 }
 
+const char* se3d_scene_get_tags(se3d_scene* scene, int index) {
+    if (scene == nullptr) {
+        return "";
+    }
+    SceneLock lock(scene);
+    if (index < 0 || index >= static_cast<int>(scene->nodes.size())) {
+        return "";
+    }
+    std::snprintf(g_tagsBuffer, sizeof(g_tagsBuffer), "%s",
+                  scene->nodes[index].tags.c_str());
+    return g_tagsBuffer;
+}
+
+void se3d_scene_set_tags(se3d_scene* scene, int index, const char* tags) {
+    if (scene == nullptr) {
+        return;
+    }
+    SceneLock lock(scene);
+    if (index < 0 || index >= static_cast<int>(scene->nodes.size())) {
+        return;
+    }
+    scene->nodes[index].tags = (tags != nullptr) ? tags : "";
+}
+
+int se3d_scene_has_tag(se3d_scene* scene, int index, const char* tag) {
+    if (scene == nullptr || tag == nullptr || tag[0] == '\0') {
+        return 0;
+    }
+    SceneLock lock(scene);
+    if (index < 0 || index >= static_cast<int>(scene->nodes.size())) {
+        return 0;
+    }
+
+    const std::string& tags = scene->nodes[index].tags;
+    const std::string needle(tag);
+
+    // Tags are comma separated; compare trimmed pieces.
+    size_t start = 0;
+    while (start <= tags.size()) {
+        size_t end = tags.find(',', start);
+        if (end == std::string::npos) {
+            end = tags.size();
+        }
+
+        size_t first = start;
+        while (first < end && std::isspace(static_cast<unsigned char>(tags[first]))) {
+            ++first;
+        }
+        size_t last = end;
+        while (last > first && std::isspace(static_cast<unsigned char>(tags[last - 1]))) {
+            --last;
+        }
+
+        if (tags.compare(first, last - first, needle) == 0 && (last - first) == needle.size()) {
+            return 1;
+        }
+
+        if (end == tags.size()) {
+            break;
+        }
+        start = end + 1;
+    }
+
+    return 0;
+}
+
+int se3d_scene_duplicate_node(se3d_scene* scene, int index, const char* newName) {
+    if (scene == nullptr) {
+        return -1;
+    }
+
+    SceneLock lock(scene);
+    const int count = static_cast<int>(scene->nodes.size());
+    if (index < 0 || index >= count) {
+        return -1;
+    }
+
+    // Collect the subtree in parent-before-child order.
+    std::vector<int> order;
+    std::vector<int> stack{index};
+    while (!stack.empty()) {
+        const int current = stack.back();
+        stack.pop_back();
+        order.push_back(current);
+
+        // Push children reversed so they keep their original order.
+        std::vector<int> children;
+        for (int i = 0; i < count; ++i) {
+            if (scene->nodes[i].parent == current) {
+                children.push_back(i);
+            }
+        }
+        for (auto it = children.rbegin(); it != children.rend(); ++it) {
+            stack.push_back(*it);
+        }
+    }
+
+    // Map old index -> new index as we append copies.
+    std::vector<int> mapping(static_cast<size_t>(count), -1);
+    int rootCopy = -1;
+
+    for (int oldIndex : order) {
+        const auto& original = scene->nodes[oldIndex];
+        se3d_scene::Node copy = original;
+
+        if (oldIndex == index) {
+            copy.parent = original.parent;
+            copy.name = (newName != nullptr && newName[0] != '\0') ? newName : original.name;
+        } else {
+            const int oldParent = original.parent;
+            copy.parent = (oldParent >= 0 && oldParent < count) ? mapping[oldParent] : original.parent;
+        }
+
+        scene->nodes.push_back(copy);
+        const int newIndex = static_cast<int>(scene->nodes.size()) - 1;
+        mapping[oldIndex] = newIndex;
+
+        if (oldIndex == index) {
+            rootCopy = newIndex;
+        }
+    }
+
+    return rootCopy;
+}
+
 void se3d_scene_set_name(se3d_scene* scene, int index, const char* name) {
     if (scene == nullptr) {
         return;
@@ -929,6 +1062,9 @@ int se3d_scene_save(se3d_scene* scene, const char* utf8Path) {
         out += pad + "  \"kind\": \"" + kindName(node.kind) + "\",\n";
         if (!node.script.empty()) {
             out += pad + "  \"script\": \"" + escapeJson(node.script) + "\",\n";
+        }
+        if (!node.tags.empty()) {
+            out += pad + "  \"tags\": \"" + escapeJson(node.tags) + "\",\n";
         }
         if (!node.active) {
             out += pad + "  \"active\": false,\n";

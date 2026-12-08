@@ -10,7 +10,8 @@
 #define SE3D_VERSION_PATCH 2
 
 // Human-readable version shown in the UI and launcher.
-#define SE3D_VERSION_STRING "SE3D.01lc2"
+// Format: SE3D.<global>lc<n>[e<m>][v<k>]
+#define SE3D_VERSION_STRING "SE3D.01lc2e1"
 
 // Marketing release tag (0.1, 0.2, ...). Kept separate from the patch label.
 #define SE3D_VERSION_RELEASE "0.1"

@@ -74,6 +74,7 @@ internal sealed class FakeWorld : IScriptWorld
     private readonly List<(float X, float Y, float Z)> _pos = new();
     private readonly List<(float X, float Y, float Z)> _rot = new();
     private readonly List<bool> _active = new();
+    private readonly Dictionary<int, List<string>> _tags = new();
 
     public List<string> Messages { get; } = new();
 
@@ -98,13 +99,32 @@ internal sealed class FakeWorld : IScriptWorld
         var list = new List<int>();
         for (var i = 0; i < _names.Count; i++)
         {
-            if (string.Equals(_names[i], tag, StringComparison.OrdinalIgnoreCase))
+            if (HasTag(i, tag))
             {
                 list.Add(i);
             }
         }
         return list;
     }
+
+    public bool HasTag(int node, string tag) => GetTags(node).Contains(tag, StringComparer.OrdinalIgnoreCase);
+
+    public IReadOnlyList<string> GetTags(int node)
+        => _tags.TryGetValue(node, out var t) ? t : Array.Empty<string>();
+
+    public int NodeCount => _names.Count;
+
+    public int Duplicate(int node, string newName)
+    {
+        _names.Add(newName);
+        _pos.Add(_pos[node]);
+        _rot.Add(_rot[node]);
+        _active.Add(true);
+        return _names.Count - 1;
+    }
+
+    public (float X, float Y, float Z) GetMainCameraRotation() => (0f, 0f, 0f);
+    public void SetMainCameraRotation(float x, float y, float z) { }
 
     public (float X, float Y, float Z) GetPosition(int node) => _pos[node];
 

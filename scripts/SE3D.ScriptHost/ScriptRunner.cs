@@ -28,6 +28,9 @@ public sealed class ScriptRunner
     /// <summary>Input sink, so the editor can forward key state.</summary>
     public ScriptNcHost InputHost => _host;
 
+    /// <summary>Raised when a script spawns or destroys a node, for UI refresh.</summary>
+    public event Action? WorldChanged;
+
     /// <summary>
     /// Attaches a compiled script to a node and runs <c>on_start</c>.
     /// Returns null when the class does not derive from NcBehaviour.
@@ -103,6 +106,9 @@ public sealed class ScriptRunner
                 }
             }
         }
+
+        // Contact events after movement so positions are current.
+        DetectContacts();
     }
 
     /// <summary>Stops every script: on_stop, then release.</summary>
@@ -142,6 +148,92 @@ public sealed class ScriptRunner
             }
         }
     }
+
+    /// <summary>
+    /// Detects proximity contacts between scripted nodes and tagged objects,
+    /// then fires on_collision / on_trigger / on_exit handlers.
+    /// Simple AABB proximity, replaced by the physics solver later.
+    /// </summary>
+    public void DetectContacts()
+    {
+        if (_instances.Count == 0)
+        {
+            return;
+        }
+
+        const float radius = 1.0f;
+
+        foreach (var instance in _instances)
+        {
+            var node = instance.NodeIndex;
+            if (!_world.Exists(node))
+            {
+                continue;
+            }
+
+            var (sx, sy, sz) = _world.GetPosition(node);
+
+            // Collect every tag currently in range.
+            var inRange = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var other in _allNodes())
+            {
+                if (other == node || !_world.Exists(other) || !_world.IsActive(other))
+                {
+                    continue;
+                }
+
+                var (ox, oy, oz) = _world.GetPosition(other);
+                if (MathF.Abs(ox - sx) > radius ||
+                    MathF.Abs(oy - sy) > radius ||
+                    MathF.Abs(oz - sz) > radius)
+                {
+                    continue;
+                }
+
+                foreach (var tag in _world.GetTags(other))
+                {
+                    inRange.Add(tag);
+                }
+            }
+
+            var previous = instance.Contacts;
+
+            // New contacts: collision and trigger.
+            foreach (var tag in inRange)
+            {
+                if (!previous.Contains(tag))
+                {
+                    RuntimeBridge.Collision(instance.Behaviour, tag);
+                    RuntimeBridge.Trigger(instance.Behaviour, tag);
+                }
+            }
+
+            // Lost contacts: exit.
+            foreach (var tag in previous)
+            {
+                if (!inRange.Contains(tag))
+                {
+                    RuntimeBridge.Exit(instance.Behaviour, tag);
+                }
+            }
+
+            instance.Contacts.Clear();
+            foreach (var tag in inRange)
+            {
+                instance.Contacts.Add(tag);
+            }
+        }
+    }
+
+    /// <summary>Node indices to check for contacts.</summary>
+    private IEnumerable<int> _allNodes()
+    {
+        for (var i = 0; i < _world.NodeCount; i++)
+        {
+            yield return i;
+        }
+    }
 }
 
 /// <summary>One live script bound to a node.</summary>
@@ -165,4 +257,7 @@ public sealed class ScriptInstance
 
     /// <summary>Read from the script's <c>fortime(n)</c> declaration.</summary>
     public float FortuneSeconds { get; set; }
+
+    /// <summary>Tags currently touching this node, for enter/exit detection.</summary>
+    public HashSet<string> Contacts { get; } = new(StringComparer.OrdinalIgnoreCase);
 }

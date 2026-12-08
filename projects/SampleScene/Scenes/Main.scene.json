@@ -224,7 +224,8 @@
             "opacity": 1
           }
         }
-      ]
+      ],
+      "tags": "player"
     },
     {
       "name": "Props",
@@ -278,7 +279,8 @@
             "roughness": 0.8,
             "emissive": 0,
             "opacity": 1
-          }
+          },
+          "tags": "coin, prop"
         },
         {
           "name": "Barrel",
@@ -311,7 +313,8 @@
             "roughness": 0.45,
             "emissive": 0,
             "opacity": 1
-          }
+          },
+          "tags": "coin"
         },
         {
           "name": "Arch",

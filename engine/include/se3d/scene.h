@@ -113,6 +113,19 @@ SE3D_API void se3d_scene_set_transform(se3d_scene* scene, int index, const se3d_
 SE3D_API const char* se3d_scene_get_script(se3d_scene* scene, int index);
 SE3D_API void        se3d_scene_set_script(se3d_scene* scene, int index, const char* path);
 
+// Tags ------------------------------------------------------------------
+// A node carries a small set of string tags. Scripts query them for
+// collisions and for_each. Storage is a comma-separated list in one string
+// (for example "coin, pickup") because scenes stay readable that way.
+
+SE3D_API const char* se3d_scene_get_tags(se3d_scene* scene, int index);
+SE3D_API void        se3d_scene_set_tags(se3d_scene* scene, int index, const char* tags);
+SE3D_API int         se3d_scene_has_tag(se3d_scene* scene, int index, const char* tag);
+
+// Duplicates a node (and its children) under the same parent. The copy is
+// appended at the end of the node list, so indices stay valid.
+SE3D_API int se3d_scene_duplicate_node(se3d_scene* scene, int index, const char* newName);
+
 // Appearance ------------------------------------------------------------
 
 SE3D_API void se3d_scene_set_mesh(se3d_scene* scene, int index, int mesh);

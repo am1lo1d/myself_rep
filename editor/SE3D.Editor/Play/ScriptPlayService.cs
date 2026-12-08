@@ -47,6 +47,13 @@ public static class ScriptPlayService
         _world = new NativeScriptWorld(scene);
         _runner = new ScriptRunner(_world);
 
+        // Point scripts at the camera named in settings, matching main_cam.
+        var cameraNode = FindNodeByName(roots, "Main Camera");
+        if (cameraNode is not null)
+        {
+            _world.SetMainCameraNode(cameraNode.Index);
+        }
+
         var projectRoot = EditorState.Current.ProjectPath;
 
         var started = 0;
@@ -194,5 +201,24 @@ public static class ScriptPlayService
                 yield return child;
             }
         }
+    }
+
+    private static SceneNode? FindNodeByName(IEnumerable<SceneNode> nodes, string name)
+    {
+        foreach (var node in nodes)
+        {
+            if (string.Equals(node.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return node;
+            }
+
+            var nested = FindNodeByName(node.Children, name);
+            if (nested is not null)
+            {
+                return nested;
+            }
+        }
+
+        return null;
     }
 }
