@@ -18,11 +18,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "SE3D"
             VALUE "FileDescription",  "SE3D Launcher"
-            VALUE "FileVersion",      "SE3D.01lc2e3"
+            VALUE "FileVersion",      "SE3D.01lc2e4"
             VALUE "InternalName",     "SE3D"
             VALUE "OriginalFilename", "SE3D.exe"
             VALUE "ProductName",      "SE3D - Super Easy 3D"
-            VALUE "ProductVersion",   "SE3D.01lc2e3"
+            VALUE "ProductVersion",   "SE3D.01lc2e4"
         END
     END
     BLOCK "VarFileInfo"

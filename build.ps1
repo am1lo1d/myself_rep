@@ -148,11 +148,16 @@ if (-not $SkipNc -and $Target -in @('all', 'nc')) {
     $visual = Join-Path $root 'scripts\Visual\SE3D.VisualCheck.csproj'
     dotnet run --project $visual -c $Configuration
     if ($LASTEXITCODE -ne 0) { throw "visual editor output failed" }
-
     # Ship the compiler next to the editor binaries.
     $ncPublish = Join-Path $binDir 'nc'
     dotnet publish $ncProj -c $Configuration -o $ncPublish -v minimal
     if ($LASTEXITCODE -ne 0) { throw "nc publish failed" }
+
+    # Game player: the runtime a packaged project runs on.
+    Write-Step "Building game player"
+    $playerProj = Join-Path $root 'player\SE3D.Player\SE3D.Player.csproj'
+    dotnet build $playerProj -c $Configuration -v minimal
+    if ($LASTEXITCODE -ne 0) { throw "game player build failed" }
 }
 
 Write-Host ""

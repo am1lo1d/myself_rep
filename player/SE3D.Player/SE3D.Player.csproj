@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>SE3D.Player</AssemblyName>
+    <RootNamespace>SE3D.Player</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <ApplicationIcon>..\..\assets\icons\se3d.ico</ApplicationIcon>
+    <Version>0.1.2.3</Version>
+  </PropertyGroup>
+
+  <!-- The game player reuses the exact runtime and script host from the editor,
+       so a shipped game behaves like Play mode. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\runtime\SE3D.Runtime\SE3D.Runtime.csproj" />
+    <ProjectReference Include="..\..\scripts\SE3D.ScriptHost\SE3D.ScriptHost.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\bin\se3d.dll"
+          Condition="Exists('..\..\bin\se3d.dll')"
+          Link="se3d.dll"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

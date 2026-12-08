@@ -456,6 +456,90 @@ public partial class MainWindow : Window
         return null;
     }
 
+    /// <summary>
+    /// Packages the current project into a standalone game folder.
+    /// Runs tools/pack.ps1 so the export logic lives in one place.
+    /// </summary>
+    private void OnBuildGame(object sender, RoutedEventArgs e)
+    {
+        var state = EditorState.Current;
+        if (string.IsNullOrWhiteSpace(state.ProjectPath))
+        {
+            MessageBox.Show("No project is loaded.", "Build Game",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        // Save first so the packaged scene matches what the user sees.
+        if (state.IsDirty && !string.IsNullOrWhiteSpace(state.ScenePath))
+        {
+            state.SaveScene(state.ScenePath);
+        }
+
+        var script = System.IO.Path.Combine(AppContext.BaseDirectory,
+            "..", "..", "..", "tools", "pack.ps1");
+
+        // Shipped editor has tools next to the repo root; fall back to it.
+        var candidates = new[]
+        {
+            System.IO.Path.GetFullPath(script),
+            System.IO.Path.Combine(state.ProjectPath, "..", "..", "tools", "pack.ps1"),
+        };
+
+        string? packScript = null;
+        foreach (var candidate in candidates)
+        {
+            if (System.IO.File.Exists(candidate))
+            {
+                packScript = candidate;
+                break;
+            }
+        }
+
+        if (packScript is null)
+        {
+            MessageBox.Show(
+                "tools/pack.ps1 was not found. Run it from the repository:\n\n" +
+                ".\\tools\\pack.ps1 -Project <project folder>",
+                "Build Game", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var output = System.IO.Path.Combine(state.ProjectPath, "..", "..", "dist", state.ProjectName);
+
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                Arguments = $"-NoProfile -ExecutionPolicy Bypass -File \"{packScript}\" " +
+                            $"-Project \"{state.ProjectPath}\" -Output \"{System.IO.Path.GetFullPath(output)}\"",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+
+            using var process = System.Diagnostics.Process.Start(psi);
+            process?.WaitForExit(180_000);
+
+            if (process is not null && process.ExitCode == 0)
+            {
+                LogService.Info($"Game built: {System.IO.Path.GetFullPath(output)}");
+                MessageBox.Show($"Game built:\n{System.IO.Path.GetFullPath(output)}",
+                    "Build Game", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            else
+            {
+                LogService.Error("Game build failed, see the console");
+                MessageBox.Show("Game build failed. See the console panel.",
+                    "Build Game", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            LogService.Error($"Build Game failed: {ex.Message}");
+        }
+    }
+
     private void OnAbout(object sender, RoutedEventArgs e)    {
         MessageBox.Show(
             $"SE3D - Super Easy 3D\nEngine {EngineBridge.EngineVersion} · M2 scene graph\n\n" +

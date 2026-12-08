@@ -155,8 +155,7 @@
               1,
               1
             ]
-          },
-          "script": "scripts/Player.nc"
+          }
         },
         {
           "name": "Body",
@@ -225,7 +224,8 @@
           }
         }
       ],
-      "tags": "player"
+      "tags": "player",
+      "script": "scripts/Player.nc"
     },
     {
       "name": "Props",
