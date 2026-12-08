@@ -987,7 +987,9 @@ void se3d_viewport_orbit(se3d_viewport* vp, float dx, float dy) {
 
     EnterCriticalSection(&vp->lock);
     vp->yaw -= dx * 0.01f;
-    vp->pitch -= dy * 0.01f;
+    // Vertical orbit is inverted on purpose: dragging down looks up, which is
+    // what the editor's users expect.
+    vp->pitch += dy * 0.01f;
     if (vp->pitch > 1.4f) vp->pitch = 1.4f;
     if (vp->pitch < -1.4f) vp->pitch = -1.4f;
     vp->dirty = true;

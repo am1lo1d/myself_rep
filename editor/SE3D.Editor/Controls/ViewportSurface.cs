@@ -256,7 +256,8 @@ public sealed class ViewportSurface : FrameworkElement
 
         var p = e.GetPosition(this);
         _yaw -= (float)((p.X - _lastMouse.X) * 0.01);
-        _pitch -= (float)((p.Y - _lastMouse.Y) * 0.01);
+        // Vertical orbit matches the native viewport: dragging down looks up.
+        _pitch += (float)((p.Y - _lastMouse.Y) * 0.01);
         _pitch = Math.Clamp(_pitch, -1.4f, 1.4f);
         _lastMouse = p;
         InvalidateVisual();
