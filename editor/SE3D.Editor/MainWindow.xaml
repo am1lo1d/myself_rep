@@ -312,7 +312,7 @@
                     <TextBlock Grid.Column="2" x:Name="FpsText" Text="-"
                                Style="{StaticResource Text.Faint}" VerticalAlignment="Center"
                                Margin="0,0,16,0" />
-                    <TextBlock Grid.Column="3" x:Name="BuildText" Text="SE3D.01lc1"
+                    <TextBlock Grid.Column="3" x:Name="BuildText" Text="SE3D.01lc2"
                                Style="{StaticResource Text.Faint}" VerticalAlignment="Center" />
                 </Grid>
             </Border>

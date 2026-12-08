@@ -504,48 +504,68 @@ void applyLights(const std::vector<se3d_node_snapshot>& nodes,
 
 // Computes a node's world transform by walking up the parent chain. Scenes are
 // stored flat, so this is where parent -> child composition happens.
-// A small memo cache keeps it linear for deep trees without extra state.
+//
+// The walk is iterative with a cycle guard: a malformed scene (a parent cycle)
+// must never recurse forever and take down the render thread.
 void computeWorldTransform(const std::vector<se3d_node_snapshot>& nodes, int index,
                            std::vector<se3d_transform>& cache,
-                           std::vector<char>& resolved) {    if (index < 0 || index >= static_cast<int>(nodes.size())) {
+                           std::vector<char>& resolved) {
+    if (index < 0 || index >= static_cast<int>(nodes.size()) || resolved[index]) {
         return;
     }
 
-    if (resolved[index]) {
-        return;
+    // Collect the ancestor chain, stopping at an unresolved root or a cycle.
+    std::vector<int> chain;
+    int cursor = index;
+
+    while (cursor >= 0 && cursor < static_cast<int>(nodes.size()) && !resolved[cursor]) {
+        bool seen = false;
+        for (int visited : chain) {
+            if (visited == cursor) {
+                seen = true;
+                break;
+            }
+        }
+        if (seen) {
+            break;
+        }
+
+        chain.push_back(cursor);
+        cursor = nodes[cursor].parent;
     }
 
-    const se3d_transform& local = nodes[index].transform;
-    const int parent = nodes[index].parent;
+    // Compose from the top of the chain down to the requested node.
+    for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+        const int nodeIndex = *it;
+        const se3d_transform& local = nodes[nodeIndex].transform;
+        const int parent = nodes[nodeIndex].parent;
 
-    if (parent < 0 || parent >= static_cast<int>(nodes.size())) {
-        cache[index] = local;
-        resolved[index] = 1;
-        return;
+        if (parent < 0 || parent >= static_cast<int>(nodes.size()) || !resolved[parent]) {
+            cache[nodeIndex] = local;
+        } else {
+            const se3d_transform& p = cache[parent];
+            se3d_transform world{};
+
+            // Parent scale applies to the child's local offset, then the child
+            // scale multiplies its own geometry.
+            world.px = p.px + local.px * p.sx;
+            world.py = p.py + local.py * p.sy;
+            world.pz = p.pz + local.pz * p.sz;
+
+            // Rotations add: good enough for the editor and intuitive for users.
+            world.rx = p.rx + local.rx;
+            world.ry = p.ry + local.ry;
+            world.rz = p.rz + local.rz;
+
+            world.sx = p.sx * local.sx;
+            world.sy = p.sy * local.sy;
+            world.sz = p.sz * local.sz;
+
+            cache[nodeIndex] = world;
+        }
+
+        resolved[nodeIndex] = 1;
     }
-
-    computeWorldTransform(nodes, parent, cache, resolved);
-
-    const se3d_transform& p = cache[parent];
-    se3d_transform world{};
-
-    // Parent scale applies to the child's local offset, then the child scale
-    // multiplies its own geometry.
-    world.px = p.px + local.px * p.sx;
-    world.py = p.py + local.py * p.sy;
-    world.pz = p.pz + local.pz * p.sz;
-
-    // Rotations simply add: good enough for the editor and intuitive for users.
-    world.rx = p.rx + local.rx;
-    world.ry = p.ry + local.ry;
-    world.rz = p.rz + local.rz;
-
-    world.sx = p.sx * local.sx;
-    world.sy = p.sy * local.sy;
-    world.sz = p.sz * local.sz;
-
-    cache[index] = world;
-    resolved[index] = 1;
 }
 
 void drawSceneNodes(se3d_viewport* vp) {
@@ -559,13 +579,14 @@ void drawSceneNodes(se3d_viewport* vp) {
         return;
     }
 
-    const int count = se3d_scene_node_count(vp->scene);
-    if (count <= 0) {
+    // Use the snapshot taken at the start of the frame. Taking a second snapshot
+    // here could see a different node count than worldCache was built for, and
+    // reading past worldCache corrupts the heap.
+    const int copied = static_cast<int>(vp->nodeCache.size());
+    if (copied <= 0 || vp->worldCache.size() < static_cast<size_t>(copied)) {
         return;
     }
 
-    vp->nodeCache.resize(static_cast<size_t>(count));
-    const int copied = se3d_scene_copy_nodes(vp->scene, vp->nodeCache.data(), count);
     const int selected = se3d_scene_selection(vp->scene);
 
     // World transforms were composed at the start of the frame.
@@ -687,12 +708,16 @@ void renderFrame(se3d_viewport* vp) {
         const int count = se3d_scene_node_count(vp->scene);
         if (count > 0) {
             vp->nodeCache.resize(static_cast<size_t>(count));
-            se3d_scene_copy_nodes(vp->scene, vp->nodeCache.data(), count);
+            const int copied = se3d_scene_copy_nodes(vp->scene, vp->nodeCache.data(), count);
+
+            // The scene can shrink between the count and the copy; trust the
+            // actual number of copied nodes from here on.
+            vp->nodeCache.resize(static_cast<size_t>(copied));
 
             // Compose parent transforms into world space once per frame.
-            vp->worldCache.resize(static_cast<size_t>(count));
-            vp->resolved.assign(static_cast<size_t>(count), 0);
-            for (int i = 0; i < count; ++i) {
+            vp->worldCache.assign(static_cast<size_t>(copied), se3d_transform{});
+            vp->resolved.assign(static_cast<size_t>(copied), 0);
+            for (int i = 0; i < copied; ++i) {
                 computeWorldTransform(vp->nodeCache, i, vp->worldCache, vp->resolved);
             }
 
@@ -700,11 +725,15 @@ void renderFrame(se3d_viewport* vp) {
 
             // Shadows first, flat on the ground, before the lit pass.
             glDisable(GL_LIGHTING);
-            for (int i = 0; i < count; ++i) {
+            for (int i = 0; i < copied; ++i) {
                 if (vp->nodeCache[i].active) {
                     drawBlobShadow(vp->worldCache[i], vp->nodeCache[i].mesh);
                 }
             }
+        } else {
+            vp->nodeCache.clear();
+            vp->worldCache.clear();
+            vp->resolved.clear();
         }
     }
 

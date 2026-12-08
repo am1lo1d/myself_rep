@@ -12,15 +12,47 @@ namespace SE3D.Editor.Views;
 public partial class InspectorPanel : UserControl
 {
     private const double LabelWidth = 42;
+    private bool _refreshing;
 
     public InspectorPanel()
     {
         InitializeComponent();
         EditorState.Current.SelectionChanged += ShowNode;
+
+        // Rebind on every structural change. This uses EditorState directly so
+        // it does not depend on window Loaded order (a startup scene load may
+        // finish before this panel is loaded).
+        EditorState.Current.SceneChanged += OnSceneReloaded;
+
+        ShowNode(EditorState.Current.SelectedNode);
+    }
+
+    private void OnSceneReloaded()
+    {
         ShowNode(EditorState.Current.SelectedNode);
     }
 
     private void ShowNode(SceneNode? node)
+    {
+        try
+        {
+            ShowNodeCore(node);
+        }
+        catch (Exception ex)
+        {
+            LogService.Error($"Inspector failed for '{node?.Name}': {ex}");
+            ContentRoot.Children.Clear();
+            ContentRoot.Children.Add(new TextBlock
+            {
+                Text = $"Inspector error: {ex.Message}",
+                Style = (Style)Application.Current.Resources["Text.Faint"],
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(6),
+            });
+        }
+    }
+
+    private void ShowNodeCore(SceneNode? node)
     {
         ContentRoot.Children.Clear();
         SelectionLabel.Text = node is null ? "-" : node.Name;
@@ -44,8 +76,214 @@ public partial class InspectorPanel : UserControl
         }
 
         ContentRoot.Children.Add(BuildRendererSection(node));
+        ContentRoot.Children.Add(BuildScriptSection(node));
         ContentRoot.Children.Add(BuildPlaceholder("Collider", "Physics component - coming in M4"));
         ContentRoot.Children.Add(BuildAddComponentButton());
+    }
+
+    // --- script component -------------------------------------------------
+
+    private UIElement BuildScriptSection(SceneNode node)
+    {
+        var stack = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+
+        var header = new Grid();
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var icon = new System.Windows.Shapes.Path
+        {
+            Style = (Style)Application.Current.Resources["Icon.Small"],
+            Data = (Geometry)Application.Current.Resources["Icon.Script"],
+            Width = 12,
+            Height = 12,
+            Margin = new Thickness(0, 0, 6, 0),
+        };
+        header.Children.Add(icon);
+
+        var title = new TextBlock
+        {
+            Text = "NC Script",
+            Style = (Style)Application.Current.Resources["Text.Section"],
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        title.SetValue(Grid.ColumnProperty, 1);
+        header.Children.Add(title);
+
+        var clearButton = new Button
+        {
+            Content = "Clear",
+            Style = (Style)Application.Current.Resources["Button.Toolbar"],
+            FontSize = 10.5,
+            Visibility = node.HasScript ? Visibility.Visible : Visibility.Collapsed,
+        };
+        clearButton.SetValue(Grid.ColumnProperty, 2);
+        clearButton.Click += (_, _) =>
+        {
+            node.ScriptPath = string.Empty;
+            RefreshInspector(node);
+        };
+        header.Children.Add(clearButton);
+
+        stack.Children.Add(header);
+
+        if (node.HasScript)
+        {
+            var row = new Grid { Margin = new Thickness(0, 4, 0, 2) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var pathBox = new TextBox
+            {
+                Text = node.ScriptPath,
+                IsReadOnly = true,
+                FontSize = 11,
+                Padding = new Thickness(5, 3, 5, 3),
+                ToolTip = node.ScriptPath,
+            };
+            row.Children.Add(pathBox);
+
+            var openButton = new Button
+            {
+                Content = "Open",
+                Style = (Style)Application.Current.Resources["Button.Toolbar"],
+                FontSize = 10.5,
+                Margin = new Thickness(4, 0, 0, 0),
+            };
+            openButton.SetValue(Grid.ColumnProperty, 1);
+            openButton.Click += (_, _) => OpenScript(node);
+            row.Children.Add(openButton);
+
+            stack.Children.Add(row);
+
+            var hint = new TextBlock
+            {
+                Text = "Runs during Play, driven by the native runtime.",
+                Style = (Style)Application.Current.Resources["Text.Faint"],
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 2, 0, 0),
+            };
+            stack.Children.Add(hint);
+        }
+        else
+        {
+            var attach = new Button
+            {
+                Content = "Attach .nc script",
+                Style = (Style)Application.Current.Resources["Button.Ghost"],
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(8, 5, 8, 5),
+                Margin = new Thickness(0, 4, 0, 0),
+            };
+            attach.Click += (_, _) => PickScript(node);
+            stack.Children.Add(attach);
+
+            stack.Children.Add(new TextBlock
+            {
+                Text = "No script attached.",
+                Style = (Style)Application.Current.Resources["Text.Faint"],
+                Margin = new Thickness(0, 3, 0, 0),
+            });
+        }
+
+        return stack;
+    }
+
+    private void PickScript(SceneNode node)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Attach nc script",
+            Filter = "nc script (*.nc)|*.nc|All files (*.*)|*.*",
+            InitialDirectory = EditorState.Current.ProjectPath,
+        };
+
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        var relative = MakeProjectRelative(dialog.FileName);
+        node.ScriptPath = relative;
+        LogService.Info($"Script attached: {relative}");
+        RefreshInspector(node);
+    }
+
+    private void OpenScript(SceneNode node)
+    {
+        var full = ResolveProjectPath(node.ScriptPath);
+        if (!System.IO.File.Exists(full))
+        {
+            MessageBox.Show($"Script not found:\n{full}", "NC Script",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = full,
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            LogService.Warn($"Cannot open {full}: {ex.Message}");
+        }
+    }
+
+    private static string MakeProjectRelative(string absolute)
+    {
+        var root = EditorState.Current.ProjectPath;
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return System.IO.Path.GetFileName(absolute);
+        }
+
+        try
+        {
+            var relative = System.IO.Path.GetRelativePath(root, absolute);
+            return relative.Replace('\\', '/');
+        }
+        catch
+        {
+            return System.IO.Path.GetFileName(absolute);
+        }
+    }
+
+    private static string ResolveProjectPath(string relative)
+    {
+        if (System.IO.Path.IsPathRooted(relative))
+        {
+            return relative;
+        }
+
+        var root = EditorState.Current.ProjectPath;
+        return string.IsNullOrWhiteSpace(root)
+            ? relative
+            : System.IO.Path.GetFullPath(System.IO.Path.Combine(root, relative));
+    }
+
+    private void RefreshInspector(SceneNode node)
+    {
+        // Rebuilding here happens inside a property-change handler; guard so a
+        // nested change cannot re-enter the rebuild.
+        if (_refreshing || !ReferenceEquals(EditorState.Current.SelectedNode, node))
+        {
+            return;
+        }
+
+        _refreshing = true;
+        try
+        {
+            ShowNode(node);
+        }
+        finally
+        {
+            _refreshing = false;
+        }
     }
 
     // --- renderer / material ----------------------------------------------

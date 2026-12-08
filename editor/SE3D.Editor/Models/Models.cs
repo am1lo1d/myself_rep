@@ -186,6 +186,19 @@ public sealed class SceneNode : ObservableObject
     public SceneNodeKind Kind { get; }
 
     private MeshKind _mesh = MeshKind.None;
+    private string _scriptPath = string.Empty;
+
+    /// <summary>Relative path of the .nc script attached to this node, or empty.</summary>
+    public string ScriptPath
+    {
+        get => _scriptPath;
+        set => Set(ref _scriptPath, value ?? string.Empty);
+    }
+
+    public bool HasScript => !string.IsNullOrWhiteSpace(_scriptPath);
+
+    public string ScriptFileName
+        => HasScript ? System.IO.Path.GetFileName(_scriptPath) : string.Empty;
 
     /// <summary>Procedural mesh drawn by the renderer. None = gizmo only.</summary>
     public MeshKind Mesh
@@ -268,6 +281,9 @@ public sealed class SceneNode : ObservableObject
 
     /// <summary>Sets the mesh without notifying (used when loading a scene).</summary>
     public void ApplyNativeMesh(MeshKind mesh) => _mesh = mesh;
+
+    /// <summary>Sets the script path without notifying (used when loading a scene).</summary>
+    public void ApplyNativeScript(string path) => _scriptPath = path ?? string.Empty;
 }
 
 public enum LogLevel

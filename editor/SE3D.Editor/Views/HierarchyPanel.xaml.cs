@@ -9,6 +9,7 @@ namespace SE3D.Editor.Views;
 public partial class HierarchyPanel : UserControl
 {
     private readonly ObservableCollection<SceneNode> _source;
+    private bool _syncingSelection;
 
     public HierarchyPanel()
     {
@@ -19,22 +20,8 @@ public partial class HierarchyPanel : UserControl
 
         EditorState.Current.SelectionChanged += OnSelectionChanged;
 
-        // A scene load replaces the hierarchy; rebuild whenever it changes.
-        Loaded += (_, _) =>
-        {
-            if (Window.GetWindow(this) is MainWindow main)
-            {
-                main.SceneReloaded += RebuildTree;
-            }
-        };
-
-        Unloaded += (_, _) =>
-        {
-            if (Window.GetWindow(this) is MainWindow main)
-            {
-                main.SceneReloaded -= RebuildTree;
-            }
-        };
+        // Rebuild on every structural change, independent of window Loaded order.
+        EditorState.Current.SceneChanged += RebuildTree;
     }
 
     private void RebuildTree()
@@ -120,15 +107,28 @@ public partial class HierarchyPanel : UserControl
     private void OnSelectionChanged(SceneNode? node)
     {
         // Reflect external selection (e.g. viewport click) in the tree.
-        if (node is null)
+        // Guarded: assigning IsSelected raises the tree's own selection event,
+        // which calls back into EditorState.Select. Without this flag that
+        // round trip can recurse and overflow the stack.
+        if (node is null || _syncingSelection)
         {
             return;
         }
 
         var item = FindItem(SceneTree.Items, node);
-        if (item is not null && !ReferenceEquals(SceneTree.SelectedItem, item))
+        if (item is null || ReferenceEquals(SceneTree.SelectedItem, item))
+        {
+            return;
+        }
+
+        _syncingSelection = true;
+        try
         {
             item.IsSelected = true;
+        }
+        finally
+        {
+            _syncingSelection = false;
         }
     }
 
@@ -158,6 +158,11 @@ public partial class HierarchyPanel : UserControl
 
     private void OnTreeSelectionChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
     {
+        if (_syncingSelection)
+        {
+            return;
+        }
+
         if (e.NewValue is TreeViewItem { Tag: SceneNode node })
         {
             EditorState.Current.Select(node);

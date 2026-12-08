@@ -83,6 +83,12 @@ public static class NativeScene
     private static extern void se3d_scene_set_transform(IntPtr scene, int index, ref Transform t);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr se3d_scene_get_script(IntPtr scene, int index);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void se3d_scene_set_script(IntPtr scene, int index, IntPtr path);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern void se3d_scene_set_selection(IntPtr scene, int index);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
@@ -251,6 +257,33 @@ public static class NativeScene
 
     public static int GetMesh(int index)
         => _scene != IntPtr.Zero ? se3d_scene_get_mesh(_scene, index) : 0;
+
+    public static string GetScript(int index)
+    {
+        if (_scene == IntPtr.Zero)
+        {
+            return string.Empty;
+        }
+        return Marshal.PtrToStringAnsi(se3d_scene_get_script(_scene, index)) ?? string.Empty;
+    }
+
+    public static void SetScript(int index, string path)
+    {
+        if (_scene == IntPtr.Zero)
+        {
+            return;
+        }
+
+        var pathPtr = Marshal.StringToHGlobalAnsi(path ?? string.Empty);
+        try
+        {
+            se3d_scene_set_script(_scene, index, pathPtr);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(pathPtr);
+        }
+    }
 
     public static void SetMaterial(int index, NativeMaterial material)
     {

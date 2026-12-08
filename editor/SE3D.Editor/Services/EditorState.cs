@@ -184,6 +184,16 @@ public sealed class EditorState
 
         node.Material.PropertyChanged += (_, _) => PushMaterial(node);
         node.Light.PropertyChanged += (_, _) => PushLight(node);
+
+        node.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SceneNode.ScriptPath) &&
+                NativeScene.IsAvailable && node.Index >= 0)
+            {
+                NativeScene.SetScript(node.Index, node.ScriptPath);
+                IsDirty = true;
+            }
+        };
     }
 
     private void PushTransform(SceneNode node)
@@ -323,6 +333,7 @@ public sealed class EditorState
             // Appearance is read without raising change notifications so the
             // sync handlers do not write straight back into the native scene.
             node.ApplyNativeMesh((MeshKind)NativeScene.GetMesh(i));
+            node.ApplyNativeScript(NativeScene.GetScript(i));
 
             var material = NativeScene.GetMaterial(i);
             node.Material.ApplyNative(material);

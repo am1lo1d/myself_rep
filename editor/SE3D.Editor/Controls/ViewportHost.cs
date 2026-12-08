@@ -58,6 +58,13 @@ public sealed class ViewportHost : HwndHost
     private bool _orbiting;
     private Point _lastMouse;
 
+    /// <summary>
+    /// Serialises calls into the native viewport against its destruction.
+    /// WPF can deliver size/input messages while teardown runs on another path,
+    /// so every native call goes through this lock.
+    /// </summary>
+    private readonly object _viewportLock = new();
+
     /// <summary>Raised when the native renderer could not be created.</summary>
     public event Action<string>? NativeFailed;
 
@@ -107,13 +114,20 @@ public sealed class ViewportHost : HwndHost
 
     protected override void DestroyWindowCore(HandleRef hwnd)
     {
-        if (_viewport != IntPtr.Zero)
+        // Clear the handle under the lock first so no size/input callback can
+        // reach the native object after it is freed.
+        IntPtr viewport;
+        lock (_viewportLock)
         {
-            se3d_viewport_destroy(_viewport);
+            viewport = _viewport;
             _viewport = IntPtr.Zero;
+            _nativeOk = false;
         }
 
-        _nativeOk = false;
+        if (viewport != IntPtr.Zero)
+        {
+            se3d_viewport_destroy(viewport);
+        }
 
         if (hwnd.Handle != IntPtr.Zero)
         {
@@ -136,9 +150,14 @@ public sealed class ViewportHost : HwndHost
         var w = (int)Math.Max(1, rcBoundingBox.Width * dpi.DpiScaleX);
         var h = (int)Math.Max(1, rcBoundingBox.Height * dpi.DpiScaleY);
 
-        if (_viewport != IntPtr.Zero)
+        // Guard: WPF may call this during teardown, after the native viewport has
+        // been destroyed. Calling into a freed handle crashes the CLR.
+        lock (_viewportLock)
         {
-            se3d_viewport_resize(_viewport, w, h);
+            if (_viewport != IntPtr.Zero && _nativeOk)
+            {
+                se3d_viewport_resize(_viewport, w, h);
+            }
         }
     }
 
@@ -177,23 +196,29 @@ public sealed class ViewportHost : HwndHost
                 break;
 
             case WM_MOUSEMOVE:
-                if (_orbiting && _viewport != IntPtr.Zero)
+                lock (_viewportLock)
                 {
-                    var p = GetPoint(lParam);
-                    var dx = (float)(p.X - _lastMouse.X);
-                    var dy = (float)(p.Y - _lastMouse.Y);
-                    _lastMouse = p;
-                    se3d_viewport_orbit(_viewport, dx, dy);
-                    handled = true;
+                    if (_orbiting && _viewport != IntPtr.Zero && _nativeOk)
+                    {
+                        var p = GetPoint(lParam);
+                        var dx = (float)(p.X - _lastMouse.X);
+                        var dy = (float)(p.Y - _lastMouse.Y);
+                        _lastMouse = p;
+                        se3d_viewport_orbit(_viewport, dx, dy);
+                        handled = true;
+                    }
                 }
                 break;
 
             case WM_MOUSEWHEEL:
-                if (_viewport != IntPtr.Zero)
+                lock (_viewportLock)
                 {
-                    var delta = (short)((long)wParam >> 16);
-                    se3d_viewport_zoom(_viewport, delta);
-                    handled = true;
+                    if (_viewport != IntPtr.Zero && _nativeOk)
+                    {
+                        var delta = (short)((long)wParam >> 16);
+                        se3d_viewport_zoom(_viewport, delta);
+                        handled = true;
+                    }
                 }
                 break;
         }
@@ -266,14 +291,15 @@ public sealed class ViewportHost : HwndHost
         public string lpszClassName;
     }
 
-    private static readonly IntPtr WndProcPtr = GetWndProcPtr();
     private static readonly object ClassLock = new();
     private static bool _classRegistered;
 
-    private static IntPtr GetWndProcPtr()
-    {
-        return Marshal.GetFunctionPointerForDelegate(new WndProcDelegate(StaticWndProc));
-    }
+    // The delegate behind the window class must stay alive for the whole
+    // process. Without this field the GC collects it and WndProc becomes a
+    // dangling pointer, which crashes the CLR on the next window message.
+    private static readonly WndProcDelegate StaticWndProcDelegate = StaticWndProc;
+    private static readonly IntPtr WndProcPtr =
+        Marshal.GetFunctionPointerForDelegate(StaticWndProcDelegate);
 
     private delegate IntPtr WndProcDelegate(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
 

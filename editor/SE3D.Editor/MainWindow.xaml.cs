@@ -20,6 +20,10 @@ public partial class MainWindow : Window
             UpdateEngineStatus();
             LoadStartupProject();
             ConfigureViewport();
+
+            // Panels subscribe to EditorState themselves, but a scene loaded
+            // before they were constructed needs one explicit nudge.
+            RaiseSceneReloaded();
             LogService.Info("Editor UI ready");
         };
 

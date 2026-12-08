@@ -108,6 +108,11 @@ SE3D_API void        se3d_scene_set_name(se3d_scene* scene, int index, const cha
 SE3D_API void se3d_scene_get_transform(se3d_scene* scene, int index, se3d_transform* out);
 SE3D_API void se3d_scene_set_transform(se3d_scene* scene, int index, const se3d_transform* t);
 
+// Script attachment. Returns "" when the node has no script.
+// The path is stored as written, relative to the project root.
+SE3D_API const char* se3d_scene_get_script(se3d_scene* scene, int index);
+SE3D_API void        se3d_scene_set_script(se3d_scene* scene, int index, const char* path);
+
 // Appearance ------------------------------------------------------------
 
 SE3D_API void se3d_scene_set_mesh(se3d_scene* scene, int index, int mesh);

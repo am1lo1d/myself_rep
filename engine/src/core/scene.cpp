@@ -24,6 +24,7 @@ namespace {
 
 thread_local char g_error[512] = {0};
 thread_local char g_nameBuffer[128] = {0};
+thread_local char g_scriptBuffer[512] = {0};
 
 void setError(const char* message) {
     std::snprintf(g_error, sizeof(g_error), "%s", message != nullptr ? message : "");
@@ -37,6 +38,7 @@ struct se3d_scene {
         int            kind = SE3D_NODE_OBJECT;
         bool           active = true;
         std::string    name = "GameObject";
+        std::string    script;
         se3d_transform transform{0, 0, 0, 0, 0, 0, 1, 1, 1};
         int            mesh = SE3D_MESH_NONE;
         se3d_material  material{0.56f, 0.72f, 0.94f, 0.0f, 0.55f, 0.0f, 1.0f};
@@ -464,6 +466,11 @@ void readTransform(const JsonValue* object, se3d_transform& t) {
 
 // Reads mesh / material / light / camera from a node object.
 void readAppearance(se3d_scene* scene, int index, const JsonValue& object) {
+    const JsonValue* script = findKey(object, "script");
+    if (script != nullptr && script->type == JsonValue::String && !script->text.empty()) {
+        se3d_scene_set_script(scene, index, script->text.c_str());
+    }
+
     const JsonValue* mesh = findKey(object, "mesh");
     if (mesh != nullptr && mesh->type == JsonValue::String) {
         se3d_scene_set_mesh(scene, index, meshFromName(mesh->text));
@@ -674,6 +681,30 @@ const char* se3d_scene_node_name(se3d_scene* scene, int index) {
     }
     std::snprintf(g_nameBuffer, sizeof(g_nameBuffer), "%s", scene->nodes[index].name.c_str());
     return g_nameBuffer;
+}
+
+const char* se3d_scene_get_script(se3d_scene* scene, int index) {
+    if (scene == nullptr) {
+        return "";
+    }
+    SceneLock lock(scene);
+    if (index < 0 || index >= static_cast<int>(scene->nodes.size())) {
+        return "";
+    }
+    std::snprintf(g_scriptBuffer, sizeof(g_scriptBuffer), "%s",
+                  scene->nodes[index].script.c_str());
+    return g_scriptBuffer;
+}
+
+void se3d_scene_set_script(se3d_scene* scene, int index, const char* path) {
+    if (scene == nullptr) {
+        return;
+    }
+    SceneLock lock(scene);
+    if (index < 0 || index >= static_cast<int>(scene->nodes.size())) {
+        return;
+    }
+    scene->nodes[index].script = (path != nullptr) ? path : "";
 }
 
 void se3d_scene_set_name(se3d_scene* scene, int index, const char* name) {
@@ -896,6 +927,9 @@ int se3d_scene_save(se3d_scene* scene, const char* utf8Path) {
         out += pad + "{\n";
         out += pad + "  \"name\": \"" + escapeJson(node.name) + "\",\n";
         out += pad + "  \"kind\": \"" + kindName(node.kind) + "\",\n";
+        if (!node.script.empty()) {
+            out += pad + "  \"script\": \"" + escapeJson(node.script) + "\",\n";
+        }
         if (!node.active) {
             out += pad + "  \"active\": false,\n";
         }
