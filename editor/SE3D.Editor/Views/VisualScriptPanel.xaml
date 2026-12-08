@@ -1,0 +1,87 @@
+<UserControl x:Class="SE3D.Editor.Views.VisualScriptPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Border Style="{StaticResource Panel.Body}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" MinHeight="90" />
+                <RowDefinition Height="5" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Header -->
+            <Border Grid.Row="0" Style="{StaticResource Panel.Header}">
+                <DockPanel LastChildFill="False">
+                    <TextBlock Text="VISUAL SCRIPT" Style="{StaticResource Panel.Title}"
+                               DockPanel.Dock="Left" />
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button x:Name="SaveButton" Style="{StaticResource Button.Toolbar}"
+                                ToolTip="Save as .nc" Click="OnSaveClicked">
+                            <Path Data="{StaticResource Icon.Save}" Style="{StaticResource Icon.Small}" />
+                        </Button>
+                        <Button Style="{StaticResource Button.Toolbar}"
+                                ToolTip="Add event section" Click="OnAddSection">
+                            <Path Data="{StaticResource Icon.Add}" Style="{StaticResource Icon.Small}" />
+                        </Button>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Add block toolbar -->
+            <Border Grid.Row="1" Background="{StaticResource Brush.PanelAlt}"
+                    BorderBrush="{StaticResource Brush.Border}" BorderThickness="0,0,0,1"
+                    Padding="6,5">
+                <WrapPanel>
+                    <Button Content="Transform" Style="{StaticResource Button.Ghost}"
+                            Padding="8,4" Margin="0,0,5,0" Click="OnAddTransform" FontSize="11" />
+                    <Button Content="Motion" Style="{StaticResource Button.Ghost}"
+                            Padding="8,4" Margin="0,0,5,0" Click="OnAddMotion" FontSize="11" />
+                    <Button Content="Input" Style="{StaticResource Button.Ghost}"
+                            Padding="8,4" Margin="0,0,5,0" Click="OnAddInput" FontSize="11" />
+                    <Button Content="Console" Style="{StaticResource Button.Ghost}"
+                            Padding="8,4" Margin="0,0,5,0" Click="OnAddConsole" FontSize="11" />
+                    <Button Content="Object" Style="{StaticResource Button.Ghost}"
+                            Padding="8,4" Margin="0,0,5,0" Click="OnAddObject" FontSize="11" />
+                    <Button Content="Message" Style="{StaticResource Button.Ghost}"
+                            Padding="8,4" Click="OnAddMessage" FontSize="11" />
+                </WrapPanel>
+            </Border>
+
+            <!-- Blocks -->
+            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="6,6">
+                <ItemsControl x:Name="SectionList" />
+            </ScrollViewer>
+
+            <GridSplitter Grid.Row="3" Height="5" HorizontalAlignment="Stretch"
+                          ResizeBehavior="PreviousAndNext" />
+
+            <!-- Live nc preview -->
+            <Grid Grid.Row="4" MaxHeight="150" MinHeight="60">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Border Grid.Row="0" Background="{StaticResource Brush.Header}"
+                        BorderBrush="{StaticResource Brush.Border}" BorderThickness="0,1,0,1"
+                        Padding="8,4">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="nc (read only)" Style="{StaticResource Text.Faint}" />
+                        <TextBlock Text="   this is the same file you can edit by hand"
+                                   Style="{StaticResource Text.Faint}" FontSize="10.5" />
+                    </StackPanel>
+                </Border>
+
+                <TextBox x:Name="CodePreview" Grid.Row="1"
+                         IsReadOnly="True" AcceptsReturn="True"
+                         FontFamily="{StaticResource Font.Mono}" FontSize="11"
+                         Background="{StaticResource Brush.PanelAlt}"
+                         VerticalScrollBarVisibility="Auto"
+                         TextWrapping="NoWrap" />
+            </Grid>
+        </Grid>
+    </Border>
+</UserControl>

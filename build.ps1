@@ -144,6 +144,11 @@ if (-not $SkipNc -and $Target -in @('all', 'nc')) {
     dotnet run --project $smoke -c $Configuration
     if ($LASTEXITCODE -ne 0) { throw "script host smoke test failed" }
 
+    Write-Step "Verifying visual editor output"
+    $visual = Join-Path $root 'scripts\Visual\SE3D.VisualCheck.csproj'
+    dotnet run --project $visual -c $Configuration
+    if ($LASTEXITCODE -ne 0) { throw "visual editor output failed" }
+
     # Ship the compiler next to the editor binaries.
     $ncPublish = Join-Path $binDir 'nc'
     dotnet publish $ncProj -c $Configuration -o $ncPublish -v minimal

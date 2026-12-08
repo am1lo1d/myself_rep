@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SE3D.VisualCheck</AssemblyName>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <!-- Reuse the real visual block model from the editor so the check tests the
+       shipping code, not a copy. -->
+  <ItemGroup>
+    <Compile Include="..\..\editor\SE3D.Editor\Visual\VisualBlocks.cs"
+             Link="Visual\VisualBlocks.cs" />
+    <Compile Include="..\..\editor\SE3D.Editor\Models\ObservableObject.cs"
+             Link="Visual\ObservableObject.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SE3D.Nc\SE3D.Nc.csproj" />
+    <ProjectReference Include="..\..\runtime\SE3D.Runtime\SE3D.Runtime.csproj" />
+  </ItemGroup>
+
+</Project>
