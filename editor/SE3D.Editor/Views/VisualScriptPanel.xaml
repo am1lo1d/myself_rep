@@ -18,6 +18,10 @@
                     <TextBlock Text="VISUAL SCRIPT" Style="{StaticResource Panel.Title}"
                                DockPanel.Dock="Left" />
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button x:Name="OpenButton" Style="{StaticResource Button.Toolbar}"
+                                ToolTip="Open .nc as blocks" Click="OnOpenClicked">
+                            <Path Data="{StaticResource Icon.Search}" Style="{StaticResource Icon.Small}" />
+                        </Button>
                         <Button x:Name="SaveButton" Style="{StaticResource Button.Toolbar}"
                                 ToolTip="Save as .nc" Click="OnSaveClicked">
                             <Path Data="{StaticResource Icon.Save}" Style="{StaticResource Icon.Small}" />
@@ -59,7 +63,7 @@
                           ResizeBehavior="PreviousAndNext" />
 
             <!-- Live nc preview -->
-            <Grid Grid.Row="4" MaxHeight="150" MinHeight="60">
+            <Grid Grid.Row="4" MaxHeight="120" MinHeight="50">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />

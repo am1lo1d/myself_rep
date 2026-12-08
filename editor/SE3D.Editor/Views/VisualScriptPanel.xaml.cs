@@ -126,19 +126,22 @@ public partial class VisualScriptPanel : UserControl
 
     private UIElement BuildBlockRow(VisualSection section, VisualBlock block)
     {
-        var row = new Border
+        var outer = new Border
         {
             Background = (Brush)Application.Current.Resources["Brush.Panel"],
             BorderBrush = (Brush)Application.Current.Resources["Brush.Border"],
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(4),
             Margin = new Thickness(0, 4, 0, 0),
-            Padding = new Thickness(7, 5, 7, 5),
         };
 
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var stack = new StackPanel();
+
+        // Header row: title, subtitle, expand and remove.
+        var header = new Grid { Margin = new Thickness(7, 5, 7, 5) };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var text = new StackPanel();
         text.Children.Add(new TextBlock
@@ -158,7 +161,34 @@ public partial class VisualScriptPanel : UserControl
             });
         }
 
-        grid.Children.Add(text);
+        header.Children.Add(text);
+
+        // Fields panel, hidden until the block is expanded.
+        var fieldsPanel = BuildFields(block);
+        fieldsPanel.Visibility = Visibility.Collapsed;
+
+        var expand = new Button
+        {
+            Content = "edit",
+            Style = (Style)Application.Current.Resources["Button.Toolbar"],
+            FontSize = 10.5,
+            VerticalAlignment = VerticalAlignment.Top,
+        };
+        expand.SetValue(Grid.ColumnProperty, 1);
+        expand.Click += (_, _) =>
+        {
+            var show = fieldsPanel.Visibility != Visibility.Visible;
+            fieldsPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            expand.Content = show ? "done" : "edit";
+
+            if (show)
+            {
+                // Bring the freshly opened fields into view, otherwise they can
+                // open below the visible area of the dock.
+                Dispatcher.BeginInvoke(() => fieldsPanel.BringIntoView());
+            }
+        };
+        header.Children.Add(expand);
 
         var remove = new Button
         {
@@ -167,16 +197,134 @@ public partial class VisualScriptPanel : UserControl
             VerticalAlignment = VerticalAlignment.Top,
             ToolTip = "Remove block",
         };
-        remove.SetValue(Grid.ColumnProperty, 1);
+        remove.SetValue(Grid.ColumnProperty, 2);
         remove.Click += (_, _) =>
         {
             section.Blocks.Remove(block);
             Rebuild();
         };
-        grid.Children.Add(remove);
+        header.Children.Add(remove);
 
-        row.Child = grid;
-        return row;
+        stack.Children.Add(header);
+        stack.Children.Add(fieldsPanel);
+
+        outer.Child = stack;
+        return outer;
+    }
+
+    private FrameworkElement BuildFields(VisualBlock block)
+    {
+        var panel = new StackPanel
+        {
+            Background = (Brush)Application.Current.Resources["Brush.PanelAlt"],
+            Margin = new Thickness(0),
+        };
+
+        var inner = new StackPanel { Margin = new Thickness(7, 6, 7, 7) };
+
+        foreach (var field in block.Fields)
+        {
+            var row = new Grid { Margin = new Thickness(0, 0, 0, 3) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(70) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var label = new TextBlock
+            {
+                Text = field.Label,
+                Style = (Style)Application.Current.Resources["Text.Faint"],
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            row.Children.Add(label);
+
+            var editor = BuildFieldEditor(block, field);
+            editor.SetValue(Grid.ColumnProperty, 1);
+            row.Children.Add(editor);
+
+            inner.Children.Add(row);
+        }
+
+        if (block is InputBlock input)
+        {
+            inner.Children.Add(new TextBlock
+            {
+                Text = "Blocks added after this input land in its own section.",
+                Style = (Style)Application.Current.Resources["Text.Faint"],
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
+
+        panel.Children.Add(inner);
+        return panel;
+    }
+
+    private UIElement BuildFieldEditor(VisualBlock block, VisualField field)
+    {
+        switch (field.Kind)
+        {
+            case FieldKind.Choice:
+            {
+                var combo = new ComboBox
+                {
+                    ItemsSource = field.Choices,
+                    FontSize = 11,
+                    SelectedItem = field.GetText(),
+                };
+                combo.SelectionChanged += (_, _) =>
+                {
+                    if (combo.SelectedItem is string selected)
+                    {
+                        field.SetText(selected);
+                        RefreshBlockTitles();
+                    }
+                };
+                return combo;
+            }
+
+            case FieldKind.Toggle:
+            {
+                var check = new CheckBox
+                {
+                    IsChecked = field.GetText() == "true",
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                check.Checked += (_, _) => { field.SetText("true"); RefreshBlockTitles(); };
+                check.Unchecked += (_, _) => { field.SetText("false"); RefreshBlockTitles(); };
+                return check;
+            }
+
+            default:
+            {
+                var box = new TextBox
+                {
+                    Text = field.GetText(),
+                    FontSize = 11,
+                    Padding = new Thickness(4, 3, 4, 3),
+                };
+                box.LostKeyboardFocus += (_, _) =>
+                {
+                    field.SetText(box.Text);
+                    box.Text = field.GetText();
+                    RefreshBlockTitles();
+                };
+                box.KeyDown += (_, e) =>
+                {
+                    if (e.Key == System.Windows.Input.Key.Enter)
+                    {
+                        field.SetText(box.Text);
+                        box.Text = field.GetText();
+                        RefreshBlockTitles();
+                        System.Windows.Input.Keyboard.ClearFocus();
+                    }
+                };
+                return box;
+            }
+        }
+    }
+
+    /// <summary>Rebuilds titles and the nc preview after any field edit.</summary>
+    private void RefreshBlockTitles()
+    {
+        Rebuild();
     }
 
     private void RefreshCode()
@@ -256,6 +404,52 @@ public partial class VisualScriptPanel : UserControl
         catch (Exception ex)
         {
             LogService.Error($"Cannot save visual script: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Loads an existing .nc into blocks. This is what keeps the visual editor
+    /// a companion to nc rather than a separate format.
+    /// </summary>
+    private void OnOpenClicked(object sender, RoutedEventArgs e)
+    {
+        var root = EditorState.Current.ProjectPath;
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Open nc as blocks",
+            Filter = "nc script (*.nc)|*.nc|All files (*.*)|*.*",
+            InitialDirectory = string.IsNullOrWhiteSpace(root)
+                ? Environment.CurrentDirectory
+                : Path.Combine(root, "scripts"),
+        };
+
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        try
+        {
+            var source = File.ReadAllText(dialog.FileName);
+            var parsed = NcToVisual.Parse(source);
+
+            _script.Sections.Clear();
+            foreach (var section in parsed.Sections)
+            {
+                _script.Sections.Add(section);
+            }
+
+            if (_script.Sections.Count == 0)
+            {
+                _script.Sections.Add(new VisualSection { Event = VisualEvent.OnStart });
+            }
+
+            Rebuild();
+            LogService.Info($"Visual script opened: {dialog.FileName}");
+        }
+        catch (Exception ex)
+        {
+            LogService.Error($"Cannot open visual script: {ex.Message}");
         }
     }
 }

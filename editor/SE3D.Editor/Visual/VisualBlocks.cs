@@ -30,7 +30,81 @@ public abstract class VisualBlock : ObservableObject
     /// <summary>Emits the nc lines for this block.</summary>
     public abstract void WriteNc(StringBuilder output, int indent);
 
+    /// <summary>
+    /// Editable fields, declared by each block. The panel builds the editor UI
+    /// from this list, so adding a field never requires touching the panel.
+    /// </summary>
+    public virtual IReadOnlyList<VisualField> Fields => Array.Empty<VisualField>();
+
+    /// <summary>Notifies the UI that a field value changed the title.</summary>
+    protected void RefreshTitle() => OnPropertyChanged(nameof(Title));
+
     public static string Pad(int indent) => new(' ', indent * 4);
+}
+
+/// <summary>
+/// One editable property of a block: a text box, a number box, a toggle or a
+/// choice list. Kept as data so the UI stays generic.
+/// </summary>
+public sealed class VisualField
+{
+    public VisualField(string label, FieldKind kind,
+        Func<string> getText, Action<string> setText,
+        IReadOnlyList<string>? choices = null)
+    {
+        Label = label;
+        Kind = kind;
+        GetText = getText;
+        SetText = setText;
+        Choices = choices ?? Array.Empty<string>();
+    }
+
+    public string Label { get; }
+    public FieldKind Kind { get; }
+    public Func<string> GetText { get; }
+    public Action<string> SetText { get; }
+    public IReadOnlyList<string> Choices { get; }
+
+    public static VisualField Text(string label, Func<string> get, Action<string> set)
+        => new(label, FieldKind.Text, get, set);
+
+    public static VisualField Number(string label, Func<float> get, Action<float> set,
+        string format = "0.##")
+    {
+        return new VisualField(
+            label,
+            FieldKind.Number,
+            () => get().ToString(format, System.Globalization.CultureInfo.InvariantCulture),
+            text =>
+            {
+                if (float.TryParse(text, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out var value))
+                {
+                    set(value);
+                }
+            });
+    }
+
+    public static VisualField Toggle(string label, Func<bool> get, Action<bool> set)
+    {
+        return new VisualField(
+            label,
+            FieldKind.Toggle,
+            () => get() ? "true" : "false",
+            text => set(text == "true"));
+    }
+
+    public static VisualField Choice(string label, IReadOnlyList<string> choices,
+        Func<string> get, Action<string> set)
+        => new(label, FieldKind.Choice, get, set, choices);
+}
+
+public enum FieldKind
+{
+    Text,
+    Number,
+    Toggle,
+    Choice,
 }
 
 /// <summary>Standard event headers a block can hang under.</summary>
@@ -118,6 +192,16 @@ public sealed class InputBlock : VisualBlock
 
     public override string? Subtitle => "catch(...)";
 
+    public override IReadOnlyList<VisualField> Fields => new[]
+    {
+        VisualField.Choice("Source", new[] { "Keyboard", "Mouse" },
+            () => _source.ToString(),
+            v => Source = v == "Mouse" ? InputSource.Mouse : InputSource.Keyboard),
+        VisualField.Text("Key", () => _key, v => Key = v),
+        VisualField.Choice("Kind", new[] { "click", "hold", "release" },
+            () => _kind, v => Kind = v),
+    };
+
     public override void WriteNc(StringBuilder output, int indent)
     {
         var pad = Pad(indent);
@@ -177,6 +261,15 @@ public sealed class TransformBlock : VisualBlock
 
     public override string? Subtitle => Local ? "local space" : "world space";
 
+    public override IReadOnlyList<VisualField> Fields => new[]
+    {
+        VisualField.Number("X", () => _x, v => X = v),
+        VisualField.Number("Y", () => _y, v => Y = v),
+        VisualField.Number("Z", () => _z, v => Z = v),
+        VisualField.Toggle("Relative", () => _relative, v => Relative = v),
+        VisualField.Toggle("Local", () => _local, v => Local = v),
+    };
+
     public override void WriteNc(StringBuilder output, int indent)
     {
         var mode = Relative ? "move" : "static";
@@ -217,6 +310,16 @@ public sealed class MotionBlock : VisualBlock
 
     public override string? Subtitle => "motion";
 
+    public override IReadOnlyList<VisualField> Fields => new[]
+    {
+        VisualField.Choice("Action", new[] { "jump", "move" },
+            () => _kind, v => Kind = v),
+        VisualField.Choice("Direction",
+            new[] { "forward", "backward", "left", "right", "up", "down" },
+            () => _direction, v => Direction = v),
+        VisualField.Number("Amount", () => _amount, v => Amount = v),
+    };
+
     public override void WriteNc(StringBuilder output, int indent)
     {
         if (_kind == "jump")
@@ -244,6 +347,11 @@ public sealed class ConsoleBlock : VisualBlock
     public override string Title => $"Print \"{_message}\"";
 
     public override string? Subtitle => "console";
+
+    public override IReadOnlyList<VisualField> Fields => new[]
+    {
+        VisualField.Text("Message", () => _message, v => Message = v),
+    };
 
     public override void WriteNc(StringBuilder output, int indent)
     {
@@ -286,6 +394,14 @@ public sealed class ObjectBlock : VisualBlock
 
     public override string? Subtitle => "object";
 
+    public override IReadOnlyList<VisualField> Fields => new[]
+    {
+        VisualField.Choice("Action", new[] { "set_active", "destroy", "spawn" },
+            () => _kind, v => Kind = v),
+        VisualField.Text("Target", () => _target, v => Target = v),
+        VisualField.Toggle("Active", () => _active, v => Active = v),
+    };
+
     public override void WriteNc(StringBuilder output, int indent)
     {
         var pad = Pad(indent);
@@ -318,6 +434,11 @@ public sealed class MessageBlock : VisualBlock
     public override string Title => $"Send message {_name}";
 
     public override string? Subtitle => "msg";
+
+    public override IReadOnlyList<VisualField> Fields => new[]
+    {
+        VisualField.Text("Name", () => _name, v => Name = v),
+    };
 
     public override void WriteNc(StringBuilder output, int indent)
     {
