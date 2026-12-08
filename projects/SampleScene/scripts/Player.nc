@@ -25,14 +25,26 @@ on_start {
     health.public = 100;
 }
 
-catch(on_btn(kb.W, hold), on_btn(kb.S, hold),
-      on_btn(kb.A, hold), on_btn(kb.D, hold)) {
+catch(on_btn(kb.W, hold)) {
     transform(move.out, pos(0, 0, 1));
+}
+
+catch(on_btn(kb.S, hold)) {
+    transform(move.out, pos(0, 0, -1));
+}
+
+catch(on_btn(kb.A, hold)) {
+    transform(move.out, pos(-1, 0, 0));
+}
+
+catch(on_btn(kb.D, hold)) {
+    transform(move.out, pos(1, 0, 0));
 }
 
 catch(on_btn(kb.Space, click)) {
     jump(8);
     _jumps += 1;
+    console("jump");
 }
 
 catch(on_mouse(mouse.left, click)) {

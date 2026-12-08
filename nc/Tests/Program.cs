@@ -88,6 +88,14 @@ internal static class Program
         Assert(result.Source.Contains("OnNcStart()"), "start handler emitted");
         Assert(result.Source.Contains("MainCamera = \"MainCamera\""), "main_cam bound");
         Assert(result.Source.Contains("LinkedObject = \"Player\""), "link bound");
+
+        // Each catch keeps its own guard, and there is exactly one OnNcUpdate.
+        var updateCount = System.Text.RegularExpressions.Regex
+            .Matches(result.Source, @"void OnNcUpdate\(\)").Count;
+        Assert(updateCount == 1, $"only one OnNcUpdate must exist, found {updateCount}");
+
+        Assert(result.Source.Contains("InputHeld(\"kb.W\")"), "W guard");
+        Assert(result.Source.Contains("InputHeld(\"kb.D\")"), "D guard");
     }
 
     private static void CoinExample()

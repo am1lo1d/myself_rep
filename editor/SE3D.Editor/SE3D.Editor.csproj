@@ -28,6 +28,12 @@
           CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- Runtime and script host: nc scripts are compiled and executed at Play. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\runtime\SE3D.Runtime\SE3D.Runtime.csproj" />
+    <ProjectReference Include="..\..\scripts\SE3D.ScriptHost\SE3D.ScriptHost.csproj" />
+  </ItemGroup>
+
   <!-- The window icon is also a WPF resource referenced from MainWindow.xaml. -->
   <ItemGroup>
     <Resource Include="assets\se3d.ico" />

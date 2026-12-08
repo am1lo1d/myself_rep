@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SE3D.Nc</AssemblyName>
+    <RootNamespace>SE3D.Nc</RootNamespace>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <!-- The compiler sources live in the nc folder; the CLI and the script host
+       both build against this library so there is exactly one implementation. -->
+  <ItemGroup>
+    <Compile Include="..\..\nc\Lexer.cs" Link="Compiler\Lexer.cs" />
+    <Compile Include="..\..\nc\Ast.cs" Link="Compiler\Ast.cs" />
+    <Compile Include="..\..\nc\Parser.cs" Link="Compiler\Parser.cs" />
+    <Compile Include="..\..\nc\CodeGenerator.cs" Link="Compiler\CodeGenerator.cs" />
+    <Compile Include="..\..\nc\NcCompiler.cs" Link="Compiler\NcCompiler.cs" />
+  </ItemGroup>
+
+</Project>

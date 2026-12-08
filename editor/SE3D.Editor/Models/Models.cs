@@ -284,6 +284,18 @@ public sealed class SceneNode : ObservableObject
 
     /// <summary>Sets the script path without notifying (used when loading a scene).</summary>
     public void ApplyNativeScript(string path) => _scriptPath = path ?? string.Empty;
+
+    /// <summary>
+    /// Updates the position silently, without raising change notifications.
+    /// Play mode uses this to mirror native transforms every frame; raising
+    /// notifications would feed values straight back into the native scene.
+    /// </summary>
+    public void ApplySilentTransform(float x, float y, float z,
+        float rx, float ry, float rz)
+    {
+        _positionX = x; _positionY = y; _positionZ = z;
+        _rotationX = rx; _rotationY = ry; _rotationZ = rz;
+    }
 }
 
 public enum LogLevel

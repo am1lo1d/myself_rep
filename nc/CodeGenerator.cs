@@ -26,6 +26,10 @@ public sealed class CodeGenerator
 
     private readonly HashSet<string> _locals = new(StringComparer.Ordinal);
 
+    /// <summary>Body of the explicit <c>on_update</c> block, merged with catch.</summary>
+    private readonly List<NcStatement> _updateStatements = new();
+    private bool _hasUpdateEvent;
+
     /// <summary>Parameters of the function currently being emitted.</summary>
     private readonly HashSet<string> _parameters = new(StringComparer.Ordinal);
     private readonly List<string> _declaredTags = new();
@@ -284,6 +288,14 @@ public sealed class CodeGenerator
             return;
         }
 
+        // on_update merges with catch handlers into a single override.
+        if (method == "OnNcUpdate")
+        {
+            _hasUpdateEvent = true;
+            _updateStatements.AddRange(section.Body);
+            return;
+        }
+
         _body.AppendLine();
         _body.AppendLine($"    protected override void {method}()");
         _body.AppendLine("    {");
@@ -329,9 +341,13 @@ public sealed class CodeGenerator
     /// catch(...) triggers. Each trigger checks the input state once; the body
     /// runs once if any of its triggers fired.
     /// </summary>
+    /// <summary>
+    /// catch(...) handlers share one OnNcUpdate with the on_update block.
+    /// Each catch gets its own guard, so pressing W never runs the D body.
+    /// </summary>
     private void EmitCatchHandlers()
     {
-        if (_catches.Count == 0)
+        if (_catches.Count == 0 && !_hasUpdateEvent)
         {
             return;
         }
@@ -340,24 +356,22 @@ public sealed class CodeGenerator
         _body.AppendLine("    protected override void OnNcUpdate()");
         _body.AppendLine("    {");
         _indent = 2;
-        _body.AppendLine("        bool __fired = false;");
 
-        foreach (var catchSection in _catches)
+        // The explicit on_update body runs first, every frame.
+        if (_updateStatements.Count > 0)
         {
-            foreach (var trigger in catchSection.Triggers)
-            {
-                _body.AppendLine($"        // {trigger.Kind}");
-                _body.AppendLine($"        if ({FormatTrigger(trigger)}) __fired = true;");
-            }
+            EmitStatements(_updateStatements);
         }
 
-        _body.AppendLine("        if (!__fired) return;");
-        _body.AppendLine();
-
-        // All catch bodies run when any trigger fires (simple and predictable).
         foreach (var catchSection in _catches)
         {
-            EmitStatements(catchSection.Body);
+            // A catch with several triggers fires when any of them is satisfied.
+            var condition = catchSection.Triggers.Count == 0
+                ? "false"
+                : string.Join(" || ", catchSection.Triggers.Select(t => $"({FormatTrigger(t)})"));
+
+            _body.AppendLine($"{Pad()}if ({condition})");
+            EmitBlock(catchSection.Body);
         }
 
         _body.AppendLine("    }");

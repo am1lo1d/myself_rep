@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SE3D.Smoke</AssemblyName>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SE3D.ScriptHost\SE3D.ScriptHost.csproj" />
+    <ProjectReference Include="..\..\runtime\SE3D.Runtime\SE3D.Runtime.csproj" />
+  </ItemGroup>
+
+</Project>

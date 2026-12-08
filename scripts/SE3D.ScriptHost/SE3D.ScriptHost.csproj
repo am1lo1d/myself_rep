@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SE3D.ScriptHost</AssemblyName>
+    <RootNamespace>SE3D.ScriptHost</RootNamespace>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Roslyn compiles the generated C# in memory, so Play does not need a
+         dotnet build round trip. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.11.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\runtime\SE3D.Runtime\SE3D.Runtime.csproj" />
+    <ProjectReference Include="..\SE3D.Nc\SE3D.Nc.csproj" />
+  </ItemGroup>
+
+</Project>

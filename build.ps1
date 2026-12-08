@@ -133,6 +133,17 @@ if (-not $SkipNc -and $Target -in @('all', 'nc')) {
     dotnet build $ncSamples -c $Configuration -v minimal
     if ($LASTEXITCODE -ne 0) { throw "generated C# failed to compile" }
 
+    # Script host: runtime compilation of nc scripts for Play mode.
+    Write-Step "Building script host"
+    $scriptHost = Join-Path $root 'scripts\SE3D.ScriptHost\SE3D.ScriptHost.csproj'
+    dotnet build $scriptHost -c $Configuration -v minimal
+    if ($LASTEXITCODE -ne 0) { throw "script host build failed" }
+
+    Write-Step "Running script host smoke test"
+    $smoke = Join-Path $root 'scripts\Smoke\SE3D.Smoke.csproj'
+    dotnet run --project $smoke -c $Configuration
+    if ($LASTEXITCODE -ne 0) { throw "script host smoke test failed" }
+
     # Ship the compiler next to the editor binaries.
     $ncPublish = Join-Path $binDir 'nc'
     dotnet publish $ncProj -c $Configuration -o $ncPublish -v minimal

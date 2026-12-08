@@ -42,7 +42,13 @@ public partial class MainWindow : Window
     {
         if (_playInput is { Active: true } && e.Key != Key.None)
         {
-            var (virtualKey, _) = ToVirtualKey(e.Key);
+            var (virtualKey, name) = ToVirtualKey(e.Key);
+            if (virtualKey > 0)
+            {
+                // Feed both the native player controller and nc scripts.
+                ScriptPlayService.SetKey($"kb.{name}", true);
+            }
+
             if (virtualKey > 0 && _playInput.HandleKey(virtualKey, true))
             {
                 e.Handled = true;
@@ -54,9 +60,10 @@ public partial class MainWindow : Window
     {
         if (_playInput is { Active: true } && e.Key != Key.None)
         {
-            var (virtualKey, _) = ToVirtualKey(e.Key);
+            var (virtualKey, name) = ToVirtualKey(e.Key);
             if (virtualKey > 0)
             {
+                ScriptPlayService.SetKey($"kb.{name}", false);
                 _playInput.HandleKey(virtualKey, false);
             }
         }
@@ -156,6 +163,34 @@ public partial class MainWindow : Window
 
     private void StartFpsPolling()
     {
+        // Script frame loop: drives on_update / on_tick while playing.
+        _scriptTimer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(16),
+        };
+
+        _scriptTimer.Tick += (_, _) =>
+        {
+            if (!ScriptPlayService.IsRunning || PlayRuntime.IsPaused)
+            {
+                return;
+            }
+
+            var now = Environment.TickCount64;
+            var delta = (now - _lastScriptTick) / 1000f;
+            _lastScriptTick = now;
+
+            // Clamp so a stall does not fast forward scripts.
+            if (delta > 0.25f)
+            {
+                delta = 0.25f;
+            }
+
+            ScriptPlayService.Update(delta);
+        };
+
+        _scriptTimer.Start();
+
         var timer = new System.Windows.Threading.DispatcherTimer
         {
             Interval = TimeSpan.FromMilliseconds(500),
@@ -171,8 +206,9 @@ public partial class MainWindow : Window
             if (PlayRuntime.IsPlaying)
             {
                 PlayStatsLabel.Text =
-                    $"{(PlayRuntime.IsPaused ? "paused" : "sim")} · " +
-                    $"{PlayRuntime.BodyCount} bodies · {PlayRuntime.StepMilliseconds:0.00} ms";
+                    $"{(PlayRuntime.IsPaused ? "paused" : "sim")} - " +
+                    $"{PlayRuntime.BodyCount} bodies - {PlayRuntime.StepMilliseconds:0.00} ms - " +
+                    $"{ScriptPlayService.ScriptCount} scripts";
             }
         };
 
@@ -211,6 +247,8 @@ public partial class MainWindow : Window
     // --- play mode --------------------------------------------------------
 
     private Play.PlayInput? _playInput;
+    private System.Windows.Threading.DispatcherTimer? _scriptTimer;
+    private long _lastScriptTick = Environment.TickCount64;
 
     private void OnPlay(object sender, RoutedEventArgs e)
     {
@@ -233,6 +271,9 @@ public partial class MainWindow : Window
         _playInput.EscapePressed += OnPlayEscape;
         _playInput.Active = true;
 
+        // Compile and start every attached nc script.
+        var started = ScriptPlayService.Start(state.SceneRoot);
+
         PlayButton.IsChecked = true;
         PauseButton.IsEnabled = true;
         StepButton.IsEnabled = true;
@@ -244,7 +285,7 @@ public partial class MainWindow : Window
         PlayHint.Visibility = Visibility.Visible;
 
         LogService.Info($"Play mode started (player: {player?.Name ?? "none"}, " +
-                        $"{PlayRuntime.BodyCount} bodies)");
+                        $"{PlayRuntime.BodyCount} bodies, {started} scripts)");
     }
 
     /// <summary>Escape during play stops the session (like Unity).</summary>
@@ -279,6 +320,10 @@ public partial class MainWindow : Window
 
     private void OnStop(object sender, RoutedEventArgs e)
     {
+        // Scripts must stop before the native scene is restored, so their last
+        // transforms do not fight the snapshot restore.
+        ScriptPlayService.Stop();
+
         if (PlayRuntime.IsPlaying)
         {
             PlayRuntime.Stop();
