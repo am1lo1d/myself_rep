@@ -393,7 +393,8 @@ public sealed class CodeGenerator
         return trigger.Kind switch
         {
             "on_mbtn" => $"({call} && {FormatMultiButton(args)})",
-            "move_mouse_start" or "move_mouse_stop" => "false",
+            "move_mouse_start" => "InputStartGrab()",
+            "move_mouse_stop" => "InputStopGrab()",
             _ => call,
         };
     }
@@ -700,6 +701,8 @@ public sealed class CodeGenerator
                 "console" => $"Console({arguments})",
                 "msg" => $"Msg_Out({FormatSignalArguments(call.Arguments)})",
                 "wait" => $"Wait({arguments})",
+                "move_mouse_start" => "InputStartGrab()",
+                "move_mouse_stop" => "InputStopGrab()",
                 "catch" => "MouseDelta()",
                 "anim" or "sound" => name,
                 _ => _functions.Any(f => f.Name == name) || _locals.Contains(name)

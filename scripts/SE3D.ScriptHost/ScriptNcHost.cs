@@ -27,6 +27,37 @@ public sealed class ScriptNcHost : INcHost
     public float MouseDeltaX { get; set; }
     public float MouseDeltaY { get; set; }
 
+    /// <summary>Mouse buttons use the same input pipeline as keys.</summary>
+    public void SetMouseButton(string button, bool down)
+        => SetKey($"mouse.{button}", down);
+
+    /// <summary>Relative mouse motion, published only while grabbed.</summary>
+    public void AddMouseDelta(float dx, float dy)
+    {
+        MouseDeltaX += dx;
+        MouseDeltaY += dy;
+    }
+
+    /// <summary>True while <c>move_mouse_start</c> is active.</summary>
+    public bool MouseGrabbed { get; private set; }
+
+    /// <summary>
+    /// Mouse grab is expressed as a state toggle. <c>move_mouse_start</c> turns
+    /// the grab on, <c>move_mouse_stop</c> turns it off; the host then reports
+    /// relative motion through <c>MouseDelta</c>.
+    /// </summary>
+    public void SetMouseGrab(bool grabbed)
+    {
+        MouseGrabbed = grabbed;
+        if (!grabbed)
+        {
+            MouseDeltaX = 0f;
+            MouseDeltaY = 0f;
+        }
+    }
+
+    public void GrabMouse(bool grabbed) => SetMouseGrab(grabbed);
+
     // --- input state (fed by the editor) ----------------------------------
 
     public void SetKey(string name, bool down)
@@ -49,6 +80,8 @@ public sealed class ScriptNcHost : INcHost
     {
         _pressed.Clear();
         _released.Clear();
+        MouseDeltaX = 0f;
+        MouseDeltaY = 0f;
     }
     public bool InputHeld(string keyOrButton) => _held.Contains(keyOrButton);
     public bool InputPressed(string keyOrButton) => _pressed.Contains(keyOrButton);

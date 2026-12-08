@@ -109,6 +109,9 @@ public sealed class ScriptRunner
 
         // Contact events after movement so positions are current.
         DetectContacts();
+
+        // Clear one-frame edges so click / release fire exactly once.
+        _host.EndFrame();
     }
 
     /// <summary>Stops every script: on_stop, then release.</summary>

@@ -253,11 +253,81 @@ public sealed class GameWindow : Window
             }
         }
 
+        PollMouse();
+
         if ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0)
         {
             Close();
         }
     }
+
+    /// <summary>Mouse buttons and relative motion while grabbed.</summary>
+    private void PollMouse()
+    {
+        if (_runner is null)
+        {
+            return;
+        }
+
+        foreach (var (virtualKey, name) in MouseMap)
+        {
+            var down = (GetAsyncKeyState(virtualKey) & 0x8000) != 0;
+            var key = $"mouse.{name}";
+
+            if (down && !_mouseDown.Contains(key))
+            {
+                _mouseDown.Add(key);
+                _runner.InputHost.SetMouseButton(name, true);
+            }
+            else if (!down && _mouseDown.Remove(key))
+            {
+                _runner.InputHost.SetMouseButton(name, false);
+            }
+        }
+
+        // Relative motion only when a script asked for it.
+        if (!_runner.InputHost.MouseGrabbed)
+        {
+            return;
+        }
+
+        if (GetCursorPos(out var point))
+        {
+            var centerX = (int)(Left + ActualWidth / 2);
+            var centerY = (int)(Top + ActualHeight / 2);
+
+            var dx = point.X - centerX;
+            var dy = point.Y - centerY;
+
+            if (dx != 0 || dy != 0)
+            {
+                _runner.InputHost.AddMouseDelta(dx, dy);
+                SetCursorPos(centerX, centerY);
+            }
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out POINT point);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetCursorPos(int x, int y);
+
+    private static readonly (int Vk, string Name)[] MouseMap =
+    {
+        (0x01, "left"),
+        (0x02, "right"),
+        (0x04, "middle"),
+    };
+
+    private readonly HashSet<string> _mouseDown = new(StringComparer.OrdinalIgnoreCase);
 
     private const int VK_ESCAPE = 0x1B;
 

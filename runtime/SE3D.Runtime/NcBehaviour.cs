@@ -42,6 +42,9 @@ public interface INcHost
     bool InputPressed(string keyOrButton);
     bool InputReleased(string keyOrButton);
 
+    /// <summary>Grab or release the mouse for camera and look scripts.</summary>
+    void GrabMouse(bool grabbed);
+
     float MouseDeltaX { get; }
     float MouseDeltaY { get; }
 
@@ -97,6 +100,10 @@ public abstract class NcBehaviour
     protected bool InputHeld(string keyOrButton) => Host.InputHeld(keyOrButton);
     protected bool InputPressed(string keyOrButton) => Host.InputPressed(keyOrButton);
     protected bool InputReleased(string keyOrButton) => Host.InputReleased(keyOrButton);
+
+    /// <summary>Grab / release the mouse for look-around scripts.</summary>
+    protected void InputStartGrab() => Host.GrabMouse(true);
+    protected void InputStopGrab() => Host.GrabMouse(false);
 
     internal void Awake() => OnNcAwake();
 
@@ -248,4 +255,5 @@ internal sealed class NullNcHost : INcHost
     public bool InputHeld(string keyOrButton) => false;
     public bool InputPressed(string keyOrButton) => false;
     public bool InputReleased(string keyOrButton) => false;
+    public void GrabMouse(bool grabbed) { }
 }
