@@ -111,6 +111,16 @@
             "roughness": 0.95,
             "emissive": 0,
             "opacity": 1
+          },
+          "collider": {
+            "kind": "box",
+            "half": [
+              12,
+              0.5,
+              12
+            ],
+            "static": true,
+            "mass": 0
           }
         }
       ]
@@ -225,7 +235,17 @@
         }
       ],
       "tags": "player",
-      "script": "scripts/Player.nc"
+      "script": "scripts/Player.nc",
+      "collider": {
+        "kind": "box",
+        "half": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "static": false,
+        "mass": 1
+      }
     },
     {
       "name": "Props",
@@ -280,7 +300,17 @@
             "emissive": 0,
             "opacity": 1
           },
-          "tags": "coin, prop"
+          "tags": "coin, prop",
+          "collider": {
+            "kind": "box",
+            "half": [
+              0.5,
+              0.5,
+              0.5
+            ],
+            "static": false,
+            "mass": 1
+          }
         },
         {
           "name": "Barrel",
@@ -314,7 +344,17 @@
             "emissive": 0,
             "opacity": 1
           },
-          "tags": "coin"
+          "tags": "coin",
+          "collider": {
+            "kind": "box",
+            "half": [
+              0.5,
+              0.5,
+              0.5
+            ],
+            "static": false,
+            "mass": 1
+          }
         },
         {
           "name": "Arch",

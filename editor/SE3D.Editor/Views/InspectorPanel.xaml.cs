@@ -78,8 +78,92 @@ public partial class InspectorPanel : UserControl
         ContentRoot.Children.Add(BuildRendererSection(node));
         ContentRoot.Children.Add(BuildScriptSection(node));
         ContentRoot.Children.Add(BuildTagsSection(node));
-        ContentRoot.Children.Add(BuildPlaceholder("Collider", "Physics component - coming in M4"));
+        ContentRoot.Children.Add(BuildColliderSection(node));
         ContentRoot.Children.Add(BuildAddComponentButton());
+    }
+
+    // --- collider ---------------------------------------------------------
+
+    private UIElement BuildColliderSection(SceneNode node)
+    {
+        var stack = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+
+        stack.Children.Add(new TextBlock
+        {
+            Text = "COLLIDER",
+            Style = (Style)Application.Current.Resources["Text.Section"],
+            Margin = new Thickness(0, 0, 0, 4),
+        });
+
+        var kinds = new[] { "None", "Box", "Sphere", "Capsule", "Mesh bounds" };
+        var combo = new ComboBox
+        {
+            ItemsSource = kinds,
+            SelectedIndex = Math.Clamp((int)node.Collider.Kind, 0, kinds.Length - 1),
+            FontSize = 11.5,
+            Margin = new Thickness(0, 0, 0, 4),
+        };
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (combo.SelectedIndex >= 0)
+            {
+                node.Collider.Kind = (ColliderKind)combo.SelectedIndex;
+                RefreshInspector(node);
+            }
+        };
+        stack.Children.Add(combo);
+
+        if (node.Collider.Kind == ColliderKind.None)
+        {
+            stack.Children.Add(new TextBlock
+            {
+                Text = "No collider: physics and contacts ignore this object.",
+                Style = (Style)Application.Current.Resources["Text.Faint"],
+                TextWrapping = TextWrapping.Wrap,
+            });
+            return stack;
+        }
+
+        var c = node.Collider;
+        stack.Children.Add(LabeledSlider("Size X", c.HalfX, 0.1f, 10f, v => c.HalfX = v));
+        stack.Children.Add(LabeledSlider("Size Y", c.HalfY, 0.1f, 10f, v => c.HalfY = v));
+        stack.Children.Add(LabeledSlider("Size Z", c.HalfZ, 0.1f, 10f, v => c.HalfZ = v));
+
+        var staticRow = new Grid { Margin = new Thickness(0, 4, 0, 2) };
+        staticRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(LabelWidth) });
+        staticRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        staticRow.Children.Add(new TextBlock
+        {
+            Text = "Static",
+            Style = (Style)Application.Current.Resources["Text.Dim"],
+            FontSize = 11.5,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        var check = new CheckBox
+        {
+            IsChecked = c.IsStatic,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        check.Checked += (_, _) => c.IsStatic = true;
+        check.Unchecked += (_, _) => c.IsStatic = false;
+        check.SetValue(Grid.ColumnProperty, 1);
+        staticRow.Children.Add(check);
+        stack.Children.Add(staticRow);
+
+        if (!c.IsStatic)
+        {
+            stack.Children.Add(LabeledSlider("Mass", c.Mass, 0.1f, 50f, v => c.Mass = v));
+        }
+
+        stack.Children.Add(new TextBlock
+        {
+            Text = c.Summary,
+            Style = (Style)Application.Current.Resources["Text.Faint"],
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 2, 0, 0),
+        });
+
+        return stack;
     }
 
     // --- script component -------------------------------------------------

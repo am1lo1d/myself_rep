@@ -29,6 +29,56 @@ public enum LightType
     Spot = 2,
 }
 
+/// <summary>Collider shapes understood by the physics solver.</summary>
+public enum ColliderKind
+{
+    None = 0,
+    Box = 1,
+    Sphere = 2,
+    Capsule = 3,
+    Mesh = 4,
+}
+
+/// <summary>Mirror of the native <c>se3d_collider</c> struct.</summary>
+public sealed class ColliderProperties : ObservableObject
+{
+    private ColliderKind _kind = ColliderKind.None;
+    private float _halfX = 0.5f, _halfY = 0.5f, _halfZ = 0.5f;
+    private bool _isStatic = true;
+    private float _mass = 1f;
+
+    public ColliderKind Kind
+    {
+        get => _kind;
+        set => Set(ref _kind, value);
+    }
+
+    public float HalfX { get => _halfX; set => Set(ref _halfX, value); }
+    public float HalfY { get => _halfY; set => Set(ref _halfY, value); }
+    public float HalfZ { get => _halfZ; set => Set(ref _halfZ, value); }
+
+    public bool IsStatic { get => _isStatic; set => Set(ref _isStatic, value); }
+    public float Mass { get => _mass; set => Set(ref _mass, value); }
+
+    public string Summary => Kind switch
+    {
+        ColliderKind.None => "No collider: scripts and physics ignore this object.",
+        ColliderKind.Box => $"Box {_halfX * 2:0.##} x {_halfY * 2:0.##} x {_halfZ * 2:0.##}",
+        ColliderKind.Sphere => $"Sphere r={_halfX:0.##}",
+        ColliderKind.Capsule => $"Capsule r={_halfX:0.##}",
+        _ => "Mesh bounds",
+    };
+
+    /// <summary>Silent load used when mirroring the native scene.</summary>
+    public void ApplyNative(Services.NativeScene.NativeCollider c)
+    {
+        _kind = (ColliderKind)c.Kind;
+        _halfX = c.HalfX; _halfY = c.HalfY; _halfZ = c.HalfZ;
+        _isStatic = c.IsStatic != 0;
+        _mass = c.Mass;
+    }
+}
+
 /// <summary>Mirror of the native <c>se3d_material</c> struct.</summary>
 public sealed class MaterialProperties : ObservableObject
 {
@@ -199,6 +249,8 @@ public sealed class SceneNode : ObservableObject
     public MaterialProperties Material { get; } = new();
 
     public LightProperties Light { get; } = new();
+
+    public ColliderProperties Collider { get; } = new();
 
     public event Action<SceneNode, MeshKind>? MeshChanged;
 

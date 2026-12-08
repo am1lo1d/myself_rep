@@ -205,6 +205,36 @@ public partial class VisualScriptPanel : UserControl
         };
         header.Children.Add(remove);
 
+        // Up / down reorder, so blocks can be rearranged without rewriting.
+        var movePanel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(4, 0, 0, 0),
+        };
+
+        var up = new Button
+        {
+            Content = "^",
+            Style = (Style)Application.Current.Resources["Button.Toolbar"],
+            ToolTip = "Move up",
+        };
+        up.Click += (_, _) => MoveBlock(section, block, -1);
+        movePanel.Children.Add(up);
+
+        var down = new Button
+        {
+            Content = "v",
+            Style = (Style)Application.Current.Resources["Button.Toolbar"],
+            ToolTip = "Move down",
+        };
+        down.Click += (_, _) => MoveBlock(section, block, +1);
+        movePanel.Children.Add(down);
+
+        movePanel.SetValue(Grid.ColumnProperty, 3);
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.Children.Add(movePanel);
+
         stack.Children.Add(header);
         stack.Children.Add(fieldsPanel);
 
@@ -319,6 +349,21 @@ public partial class VisualScriptPanel : UserControl
                 return box;
             }
         }
+    }
+
+    /// <summary>Moves a block within its section. Direction is -1 up, +1 down.</summary>
+    private void MoveBlock(VisualSection section, VisualBlock block, int direction)
+    {
+        var index = section.Blocks.IndexOf(block);
+        var target = index + direction;
+
+        if (index < 0 || target < 0 || target >= section.Blocks.Count)
+        {
+            return;
+        }
+
+        section.Blocks.Move(index, target);
+        Rebuild();
     }
 
     /// <summary>Rebuilds titles and the nc preview after any field edit.</summary>

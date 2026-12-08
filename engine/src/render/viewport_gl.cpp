@@ -90,6 +90,7 @@ struct se3d_viewport {
     std::vector<se3d_node_snapshot> nodeCache;
     std::vector<se3d_transform> worldCache;
     std::vector<char> resolved;
+    float shadowDir[3] = {0.35f, -1.0f, 0.35f};
 };
 
 namespace {
@@ -395,35 +396,72 @@ void drawMesh(const se3d_node_snapshot& node, bool selected) {
 // Blob shadow: a cheap dark ellipse under each mesh on the ground plane. Real
 // shadow maps come with the shader renderer; this reads correctly in the
 // editor and costs one quad per object.
-void drawBlobShadow(const se3d_transform& t, int mesh) {
-    if (mesh == SE3D_MESH_NONE) {
+// Projected planar shadow.
+//
+// The mesh is drawn a second time, flattened onto the ground plane by a
+// projection matrix derived from the light direction. That gives a real
+// silhouette of the geometry (a cone stays a cone) rather than a blob, and it
+// needs nothing beyond fixed-function OpenGL.
+void drawProjectedShadow(const se3d_node_snapshot& node, const se3d_transform& t,
+                         const float lightDir[3]) {
+    const se3d_gl::MeshData* mesh = se3d_gl::getMesh(node.mesh);
+    if (mesh == nullptr) {
         return;
     }
 
-    const float radius = 0.55f * std::max(std::fabs(t.sx), std::fabs(t.sz));
-    if (radius <= 0.0f) {
-        return;
+    // Light direction points from the light toward the scene, with +y down.
+    float lx = -lightDir[0];
+    float ly = -lightDir[1];
+    float lz = -lightDir[2];
+
+    // A light that is straight down would collapse the matrix; nudge it.
+    if (std::fabs(ly) < 0.05f) {
+        ly = -0.05f;
     }
 
-    const float y = 0.012f;  // avoid z-fighting with the grid
+    // Shadow projection matrix for the plane y = 0.
+    //
+    // For a point p, the shadow point s = p - l * (p.y / l.y). Writing that as a
+    // matrix gives the classic planar projection below. The matrix is in
+    // row-major layout because glMultMatrixf expects column-major, so it is
+    // written transposed.
+    const float s = 1.0f / ly;
+
+    const GLfloat m[16] = {
+        1.0f,   0.0f,   0.0f,   0.0f,   // column 0
+        -lx * s, 0.0f,  -lz * s, 0.0f,  // column 1
+        0.0f,   0.0f,   1.0f,   0.0f,   // column 2
+        0.0f,   0.0f,   0.0f,   1.0f,   // column 3
+    };
+
     glDisable(GL_LIGHTING);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
 
-    const int segments = 20;
-    const float cx = t.px;
-    const float cz = t.pz;
+    glPushMatrix();
 
-    glBegin(GL_TRIANGLE_FAN);
-    glColor4f(0.0f, 0.0f, 0.0f, 0.30f);
-    glVertex3f(cx, y, cz);
-    glColor4f(0.0f, 0.0f, 0.0f, 0.0f);
-    for (int i = 0; i <= segments; ++i) {
-        const float angle = (static_cast<float>(i) / segments) * 2.0f * 3.14159265f;
-        glVertex3f(cx + std::cos(angle) * radius, y, cz + std::sin(angle) * radius);
-    }
-    glEnd();
+    // Object transform first, then flatten to the ground plane.
+    // glMultMatrixf(m) is applied last in code but first to the vertex, which is
+    // what we want: the mesh is transformed, then projected onto y = 0.
+    glTranslatef(t.px, t.py, t.pz);
+    glRotatef(t.rz, 0.0f, 0.0f, 1.0f);
+    glRotatef(t.ry, 0.0f, 1.0f, 0.0f);
+    glRotatef(t.rx, 1.0f, 0.0f, 0.0f);
+    glScalef(t.sx, t.sy, t.sz);
+
+    glMultMatrixf(m);
+
+    const float alpha = 0.28f;
+    glColor4f(0.0f, 0.0f, 0.0f, alpha);
+
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glVertexPointer(3, GL_FLOAT, sizeof(se3d_gl::MeshVertex), &mesh->vertices[0].px);
+    glDrawElements(GL_TRIANGLES, mesh->indexCount, GL_UNSIGNED_INT, mesh->indices);
+    glDisableClientState(GL_VERTEX_ARRAY);
+
+    glPopMatrix();
 
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
@@ -723,13 +761,28 @@ void renderFrame(se3d_viewport* vp) {
 
             applyLights(vp->nodeCache, vp->worldCache);
 
-            // Shadows first, flat on the ground, before the lit pass.
-            glDisable(GL_LIGHTING);
-            for (int i = 0; i < copied; ++i) {
-                if (vp->nodeCache[i].active) {
-                    drawBlobShadow(vp->worldCache[i], vp->nodeCache[i].mesh);
+            // Find the first directional light for the shadow projection.
+            float shadowLight[3] = {0.35f, -1.0f, 0.35f};
+            for (const auto& node : vp->nodeCache) {
+                if (node.kind != SE3D_NODE_LIGHT || !node.active ||
+                    node.light.type != SE3D_LIGHT_DIRECTIONAL) {
+                    continue;
                 }
+
+                // Direction from the node's rotation: same formula as the light.
+                const int index = static_cast<int>(&node - vp->nodeCache.data());
+                const se3d_transform lt = vp->worldCache[static_cast<size_t>(index)];
+                const float rx = lt.rx * 3.14159265f / 180.0f;
+                const float ry = lt.ry * 3.14159265f / 180.0f;
+                shadowLight[0] = std::sin(ry) * std::cos(rx);
+                shadowLight[1] = -std::sin(rx);
+                shadowLight[2] = -std::cos(ry) * std::cos(rx);
+                break;
             }
+
+            vp->shadowDir[0] = shadowLight[0];
+            vp->shadowDir[1] = shadowLight[1];
+            vp->shadowDir[2] = shadowLight[2];
         } else {
             vp->nodeCache.clear();
             vp->worldCache.clear();
@@ -737,9 +790,27 @@ void renderFrame(se3d_viewport* vp) {
         }
     }
 
-    drawGrid();
     drawWorldAxes();
     drawSceneNodes(vp);
+
+    // Shadows after the geometry so the ground slab cannot cover them. Depth
+    // testing keeps them from drawing over objects that stand above the ground.
+    if (vp->scene != nullptr) {
+        glDisable(GL_LIGHTING);
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LEQUAL);
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(-2.0f, -2.0f);
+
+        for (size_t i = 0; i < vp->nodeCache.size(); ++i) {
+            if (vp->nodeCache[i].active) {
+                drawProjectedShadow(vp->nodeCache[i], vp->worldCache[i], vp->shadowDir);
+            }
+        }
+
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        glDepthFunc(GL_LESS);
+    }
 
     glDisable(GL_LIGHTING);
     drawAxisGizmo(width, height, yaw, pitch);

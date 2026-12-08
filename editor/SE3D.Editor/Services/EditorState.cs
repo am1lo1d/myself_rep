@@ -184,6 +184,7 @@ public sealed class EditorState
 
         node.Material.PropertyChanged += (_, _) => PushMaterial(node);
         node.Light.PropertyChanged += (_, _) => PushLight(node);
+        node.Collider.PropertyChanged += (_, _) => PushCollider(node);
 
         node.PropertyChanged += (_, e) =>
         {
@@ -248,6 +249,26 @@ public sealed class EditorState
             Intensity = l.Intensity,
             Range = l.Range,
             SpotAngle = l.SpotAngle,
+        });
+        IsDirty = true;
+    }
+
+    private void PushCollider(SceneNode node)
+    {
+        if (!NativeScene.IsAvailable || node.Index < 0)
+        {
+            return;
+        }
+
+        var c = node.Collider;
+        NativeScene.SetCollider(node.Index, new NativeScene.NativeCollider
+        {
+            Kind = (int)c.Kind,
+            HalfX = c.HalfX,
+            HalfY = c.HalfY,
+            HalfZ = c.HalfZ,
+            IsStatic = c.IsStatic ? 1 : 0,
+            Mass = c.Mass,
         });
         IsDirty = true;
     }
@@ -348,6 +369,8 @@ public sealed class EditorState
 
             var light = NativeScene.GetLight(i);
             node.Light.ApplyNative(light);
+
+            node.Collider.ApplyNative(NativeScene.GetCollider(i));
 
             HookNativeSync(node);
             byIndex[i] = node;

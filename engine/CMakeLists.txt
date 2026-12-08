@@ -1,6 +1,7 @@
 add_library(se3d SHARED
     src/core/se3d.cpp
     src/core/scene.cpp
+    src/core/physics.cpp
     src/render/viewport_gl.cpp
     src/render/mesh.cpp
     src/runtime/runtime.cpp

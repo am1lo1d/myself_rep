@@ -128,6 +128,26 @@ SE3D_API int se3d_scene_duplicate_node(se3d_scene* scene, int index, const char*
 
 // Appearance ------------------------------------------------------------
 
+// Collider shapes for physics. None means the node has no body.
+typedef enum se3d_collider_kind {
+    SE3D_COLLIDER_NONE = 0,
+    SE3D_COLLIDER_BOX = 1,
+    SE3D_COLLIDER_SPHERE = 2,
+    SE3D_COLLIDER_CAPSULE = 3,
+    SE3D_COLLIDER_MESH = 4    // uses the mesh bounds as a box
+} se3d_collider_kind;
+
+typedef struct se3d_collider {
+    int   kind;         // se3d_collider_kind
+    float halfX, halfY, halfZ;  // box half extents, sphere radius in halfX
+    int   isStatic;     // 1 = never moves, 0 = simulated
+    float mass;         // used when isStatic is 0
+} se3d_collider;
+
+SE3D_API void se3d_scene_set_collider(se3d_scene* scene, int index, const se3d_collider* c);
+SE3D_API void se3d_scene_get_collider(se3d_scene* scene, int index, se3d_collider* out);
+SE3D_API int  se3d_scene_collider_kind(se3d_scene* scene, int index);
+
 SE3D_API void se3d_scene_set_mesh(se3d_scene* scene, int index, int mesh);
 SE3D_API int  se3d_scene_get_mesh(se3d_scene* scene, int index);
 

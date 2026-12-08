@@ -12,6 +12,7 @@
 //   replaces it without changing this API.
 
 #include "se3d/runtime.h"
+#include "se3d/physics.h"
 
 #define WIN32_LEAN_AND_MEAN
 #ifndef NOMINMAX
@@ -73,6 +74,9 @@ struct se3d_runtime {
     std::vector<SavedNode> saved;
 
     std::atomic<float> stepMs{0.0f};
+
+    /// <summary>Physics solver, built on start when the scene has colliders.</summary>
+    se3d_physics* physics = nullptr;
 };
 
 namespace {
@@ -200,7 +204,17 @@ void simulate(se3d_runtime* rt, float dt) {
     const float feetY = transform.py;
     const bool grounded = feetY <= ground + 0.01f;
 
+    // The physics solver owns bodies with colliders; the built-in controller
+    // only drives nodes without one, so the two never fight.
+    const bool physicsOwned =
+        se3d_scene_collider_kind(rt->scene, playerIndex) != SE3D_COLLIDER_NONE;
+
     rt->playerGrounded = grounded;
+
+    if (physicsOwned) {
+        se3d_scene_set_transform(rt->scene, playerIndex, &transform);
+        return;
+    }
 
     if (grounded) {
         if (!rt->playerGrounded) {
@@ -251,6 +265,13 @@ void runtimeThread(se3d_runtime* rt) {
             int steps = 0;
             while (accumulator >= kFixedStep && steps < 8) {
                 simulate(rt, kFixedStep);
+
+                // Physics runs after the controller so collider bodies get the
+                // final say on their transform.
+                if (rt->physics != nullptr) {
+                    se3d_physics_step(rt->physics, kFixedStep);
+                }
+
                 accumulator -= kFixedStep;
                 ++steps;
             }
@@ -297,6 +318,11 @@ void se3d_runtime_destroy(se3d_runtime* rt) {
         rt->thread.join();
     }
 
+    if (rt->physics != nullptr) {
+        se3d_physics_destroy(rt->physics);
+        rt->physics = nullptr;
+    }
+
     if (rt->playing.load()) {
         restoreState(rt);
         rt->playing = false;
@@ -314,6 +340,17 @@ void se3d_runtime_start(se3d_runtime* rt) {
     captureState(rt);
     rt->velocityY = 0.0f;
     rt->playerGrounded = false;
+
+    // Build the physics solver from the scene colliders, if any exist.
+    if (rt->physics != nullptr) {
+        se3d_physics_destroy(rt->physics);
+        rt->physics = nullptr;
+    }
+    rt->physics = se3d_physics_create(rt->scene);
+    if (rt->physics != nullptr) {
+        se3d_physics_build(rt->physics);
+    }
+
     rt->playing = true;
     rt->paused = false;
 }
@@ -321,6 +358,11 @@ void se3d_runtime_start(se3d_runtime* rt) {
 void se3d_runtime_stop(se3d_runtime* rt) {
     if (rt == nullptr || !rt->playing.load()) {
         return;
+    }
+
+    if (rt->physics != nullptr) {
+        se3d_physics_destroy(rt->physics);
+        rt->physics = nullptr;
     }
 
     restoreState(rt);
@@ -345,6 +387,9 @@ int se3d_runtime_is_paused(se3d_runtime* rt) {
 void se3d_runtime_step(se3d_runtime* rt) {
     if (rt != nullptr && rt->playing.load()) {
         simulate(rt, kFixedStep);
+        if (rt->physics != nullptr) {
+            se3d_physics_step(rt->physics, kFixedStep);
+        }
     }
 }
 

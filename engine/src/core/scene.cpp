@@ -47,6 +47,7 @@ struct se3d_scene {
         se3d_material  material{0.56f, 0.72f, 0.94f, 0.0f, 0.55f, 0.0f, 1.0f};
         se3d_light     light{SE3D_LIGHT_DIRECTIONAL, 1.0f, 0.95f, 0.85f, 1.0f, 10.0f, 30.0f};
         se3d_camera    camera{55.0f, 0.1f, 500.0f};
+        se3d_collider  collider{SE3D_COLLIDER_NONE, 0.5f, 0.5f, 0.5f, 0, 1.0f};
     };
 
     std::vector<Node> nodes;
@@ -138,6 +139,29 @@ int lightFromName(const std::string& name) {
 
 // Appends the appearance block for one node at the given indentation.
 void writeAppearance(std::string& out, const std::string& pad, const se3d_scene::Node& node) {
+    if (node.collider.kind != SE3D_COLLIDER_NONE) {
+        out += pad + "  \"collider\": {\n";
+        out += pad + "    \"kind\": \"";
+        switch (node.collider.kind) {
+            case SE3D_COLLIDER_SPHERE:  out += "sphere";  break;
+            case SE3D_COLLIDER_CAPSULE: out += "capsule"; break;
+            case SE3D_COLLIDER_MESH:    out += "mesh";    break;
+            default:                    out += "box";     break;
+        }
+        out += "\",\n";
+        out += pad + "    \"half\": [";
+        appendFloat(out, node.collider.halfX); out += ", ";
+        appendFloat(out, node.collider.halfY); out += ", ";
+        appendFloat(out, node.collider.halfZ); out += "],\n";
+        out += pad + "    \"static\": ";
+        out += node.collider.isStatic ? "true" : "false";
+        out += ",\n";
+        out += pad + "    \"mass\": ";
+        appendFloat(out, node.collider.mass);
+        out += "\n";
+        out += pad + "  },\n";
+    }
+
     if (node.mesh != SE3D_MESH_NONE) {
         out += pad + "  \"mesh\": \"" + meshName(node.mesh) + "\",\n";
 
@@ -469,6 +493,32 @@ void readTransform(const JsonValue* object, se3d_transform& t) {
 
 // Reads mesh / material / light / camera from a node object.
 void readAppearance(se3d_scene* scene, int index, const JsonValue& object) {
+    const JsonValue* collider = findKey(object, "collider");
+    if (collider != nullptr && collider->type == JsonValue::Object) {
+        se3d_collider c{SE3D_COLLIDER_BOX, 0.5f, 0.5f, 0.5f, 0, 1.0f};
+        const std::string kind = readString(findKey(*collider, "kind"), "box");
+        if (kind == "sphere")  c.kind = SE3D_COLLIDER_SPHERE;
+        if (kind == "capsule") c.kind = SE3D_COLLIDER_CAPSULE;
+        if (kind == "mesh")    c.kind = SE3D_COLLIDER_MESH;
+
+        const JsonValue* half = findKey(*collider, "half");
+        c.halfX = readComponent(half, 0, 0.5f);
+        c.halfY = readComponent(half, 1, 0.5f);
+        c.halfZ = readComponent(half, 2, 0.5f);
+
+        const JsonValue* isStatic = findKey(*collider, "static");
+        if (isStatic != nullptr && isStatic->type == JsonValue::Bool) {
+            c.isStatic = isStatic->boolean ? 1 : 0;
+        }
+
+        const JsonValue* mass = findKey(*collider, "mass");
+        if (mass != nullptr && mass->type == JsonValue::Number) {
+            c.mass = static_cast<float>(mass->number);
+        }
+
+        se3d_scene_set_collider(scene, index, &c);
+    }
+
     const JsonValue* script = findKey(object, "script");
     if (script != nullptr && script->type == JsonValue::String && !script->text.empty()) {
         se3d_scene_set_script(scene, index, script->text.c_str());
@@ -895,6 +945,44 @@ int se3d_scene_selection(se3d_scene* scene) {
 }
 
 // --- appearance -------------------------------------------------------------
+
+void se3d_scene_set_collider(se3d_scene* scene, int index, const se3d_collider* c) {
+    if (scene == nullptr || c == nullptr) {
+        return;
+    }
+    SceneLock lock(scene);
+    if (index < 0 || index >= static_cast<int>(scene->nodes.size())) {
+        return;
+    }
+    scene->nodes[index].collider = *c;
+}
+
+void se3d_scene_get_collider(se3d_scene* scene, int index, se3d_collider* out) {
+    if (out == nullptr) {
+        return;
+    }
+    if (scene == nullptr) {
+        *out = se3d_collider{SE3D_COLLIDER_NONE, 0.5f, 0.5f, 0.5f, 0, 1.0f};
+        return;
+    }
+    SceneLock lock(scene);
+    if (index < 0 || index >= static_cast<int>(scene->nodes.size())) {
+        *out = se3d_collider{SE3D_COLLIDER_NONE, 0.5f, 0.5f, 0.5f, 0, 1.0f};
+        return;
+    }
+    *out = scene->nodes[index].collider;
+}
+
+int se3d_scene_collider_kind(se3d_scene* scene, int index) {
+    if (scene == nullptr) {
+        return SE3D_COLLIDER_NONE;
+    }
+    SceneLock lock(scene);
+    if (index < 0 || index >= static_cast<int>(scene->nodes.size())) {
+        return SE3D_COLLIDER_NONE;
+    }
+    return scene->nodes[index].collider.kind;
+}
 
 void se3d_scene_set_mesh(se3d_scene* scene, int index, int mesh) {
     if (scene == nullptr) {

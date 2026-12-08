@@ -43,6 +43,15 @@ public static class NativeScene
         public float SpotAngle;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct NativeCollider
+    {
+        public int Kind;
+        public float HalfX, HalfY, HalfZ;
+        public int IsStatic;
+        public float Mass;
+    }
+
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr se3d_scene_create();
 
@@ -113,6 +122,10 @@ public static class NativeScene
     private static extern void se3d_scene_set_light(IntPtr scene, int index, ref NativeLight l);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void se3d_scene_set_collider(IntPtr scene, int index, ref NativeCollider c);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void se3d_scene_get_collider(IntPtr scene, int index, out NativeCollider c);    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern void se3d_scene_get_light(IntPtr scene, int index, out NativeLight l);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
@@ -356,6 +369,24 @@ public static class NativeScene
 
     public static int RemoveNode(int index)
         => _scene != IntPtr.Zero ? se3d_scene_remove_node(_scene, index) : 0;
+
+    public static void SetCollider(int index, NativeCollider collider)
+    {
+        if (_scene != IntPtr.Zero)
+        {
+            se3d_scene_set_collider(_scene, index, ref collider);
+        }
+    }
+
+    public static NativeCollider GetCollider(int index)
+    {
+        if (_scene == IntPtr.Zero)
+        {
+            return default;
+        }
+        se3d_scene_get_collider(_scene, index, out var c);
+        return c;
+    }
 
     public static bool Save(string path)
     {
