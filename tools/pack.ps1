@@ -66,7 +66,7 @@ $entry = $manifest.entryScene
 
 $gameManifest = [ordered]@{
     name       = $projectName
-    si3dVersion = 'SE3D.01lc2e6'
+    si3dVersion = 'SE3D.01lc2e7'
     entryScene = "game/$entry"
 }
 $gameManifest | ConvertTo-Json | Set-Content (Join-Path $Output 'game.json') -Encoding UTF8

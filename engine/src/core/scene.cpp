@@ -1308,6 +1308,7 @@ int se3d_scene_copy_nodes(se3d_scene* scene, se3d_node_snapshot* out, int capaci
         out[i].material = node.material;
         out[i].light = node.light;
         out[i].camera = node.camera;
+        out[i].collider = node.collider;
     }
     return count;
 }

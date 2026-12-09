@@ -116,25 +116,83 @@ float clampf(float v, float lo, float hi) {
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
-// Ground height under the player: meshes with a plane are ground at y=0.
-// This is intentionally simple; a real collider pass replaces it later.
+// Ground height under the player at (x, z).
+//
+// Considers the y=0 plane and the top of every static box collider, so the
+// player can stand on platforms. Returns 0 when nothing is underfoot.
 float groundHeightAt(const std::vector<se3d_node_snapshot>& nodes, float x, float z) {
-    (void)x;
-    (void)z;
     float height = 0.0f;
 
-    for (const auto& node : nodes) {
-        if (!node.active || node.mesh != SE3D_MESH_PLANE) {
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        const auto& node = nodes[i];
+        if (!node.active) {
             continue;
         }
 
-        const float top = node.transform.py;
+        if (node.mesh == SE3D_MESH_PLANE) {
+            if (node.transform.py > height) {
+                height = node.transform.py;
+            }
+        }
+    }
+
+    // Platform tops: static box colliders the player can stand on.
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        const auto& node = nodes[i];
+        if (!node.active || node.collider.kind != SE3D_COLLIDER_BOX || !node.collider.isStatic) {
+            continue;
+        }
+
+        const float halfX = node.collider.halfX * node.transform.sx;
+        const float halfZ = node.collider.halfZ * node.transform.sz;
+
+        if (std::fabs(x - node.transform.px) > halfX ||
+            std::fabs(z - node.transform.pz) > halfZ) {
+            continue;
+        }
+
+        const float top = node.transform.py + node.collider.halfY * node.transform.sy * 2.0f;
         if (top > height) {
             height = top;
         }
     }
 
     return height;
+}
+
+// True when moving to (x, z) would enter a static box from the side.
+// The player is treated as a small circle. Used to stop walking through walls.
+bool blockedAt(const std::vector<se3d_node_snapshot>& nodes, float x, float z,
+               float feetY, float playerHeight, float radius) {
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        const auto& node = nodes[i];
+        if (!node.active || node.collider.kind != SE3D_COLLIDER_BOX || !node.collider.isStatic) {
+            continue;
+        }
+
+        const float halfX = node.collider.halfX * node.transform.sx;
+        const float halfZ = node.collider.halfZ * node.transform.sz;
+        const float halfY = node.collider.halfY * node.transform.sy;
+        const float top = node.transform.py + halfY * 2.0f;
+        const float bottom = node.transform.py;
+
+        // Standing on top of it is not a block.
+        if (feetY >= top - 0.05f) {
+            continue;
+        }
+
+        // Jumping over it is not a block either.
+        if (bottom >= feetY + playerHeight) {
+            continue;
+        }
+
+        if (std::fabs(x - node.transform.px) <= halfX + radius &&
+            std::fabs(z - node.transform.pz) <= halfZ + radius) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 // --- simulation step --------------------------------------------------------
@@ -195,8 +253,19 @@ void simulate(se3d_runtime* rt, float dt) {
 
     const float length = std::sqrt(dx * dx + dz * dz);
     if (length > 0.0001f) {
-        transform.px += (dx / length) * speed;
-        transform.pz += (dz / length) * speed;
+        const float stepX = (dx / length) * speed;
+        const float stepZ = (dz / length) * speed;
+
+        // Move one axis at a time so sliding along a wall still works, and do
+        // not enter a static box from the side.
+        if (!blockedAt(nodes, transform.px + stepX, transform.pz,
+                       transform.py, kPlayerHeight, kPlayerRadius)) {
+            transform.px += stepX;
+        }
+        if (!blockedAt(nodes, transform.px, transform.pz + stepZ,
+                       transform.py, kPlayerHeight, kPlayerRadius)) {
+            transform.pz += stepZ;
+        }
     }
 
     // --- vertical ----------------------------------------------------------
@@ -235,8 +304,6 @@ void simulate(se3d_runtime* rt, float dt) {
         rt->velocityY = 0.0f;
     }
 
-    (void)kPlayerRadius;
-    (void)kPlayerHeight;
     (void)rt->lastYaw;
 
     se3d_scene_set_transform(rt->scene, playerIndex, &transform);

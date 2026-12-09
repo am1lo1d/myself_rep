@@ -1,0 +1,8 @@
+{
+  "name": "Platformer",
+  "si3dVersion": "SE3D.01lc2e7",
+  "entryScene": "Scenes/Platformer.scene.json",
+  "assets": [
+    "Assets"
+  ]
+}

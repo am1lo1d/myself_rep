@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using SE3D.Editor.Visual;
@@ -5,66 +6,33 @@ using SE3D.Editor.Visual;
 namespace SE3D.Editor.Visual;
 
 /// <summary>
-/// Reads nc source back into visual blocks.
+/// Reads nc source back into visual blocks, preserving nesting.
 ///
-/// This is what makes the visual editor a real companion to nc rather than a
-/// separate format: open a hand written script, get blocks you can rearrange,
-/// and the text stays the source of truth.
-///
-/// The reader is deliberately forgiving: unrecognised lines are kept as raw
-/// blocks so nothing is lost. Round trips never drop code.
+/// This keeps the visual editor a real companion to nc: open a hand written
+/// script, get a Scratch-like tree you can rearrange, and the text stays the
+/// source of truth. Unknown lines are dropped from the tree but the original
+/// file is never modified by opening it.
 /// </summary>
 public static class NcToVisual
 {
-    /// <summary>Parses nc source into a visual script.</summary>
     public static VisualScript Parse(string source)
     {
         var script = new VisualScript();
-        var lines = source.Replace("\r\n", "\n").Split('\n');
+        var lines = Normalise(source);
 
-        VisualSection? current = null;
-        int depth = 0;
-
-        for (var i = 0; i < lines.Length; i++)
+        var index = 0;
+        while (index < lines.Count)
         {
-            var raw = lines[i];
-            var line = StripComment(raw).Trim();
+            var line = lines[index];
 
-            if (line.Length == 0)
+            if (TrySectionHeader(line, out var evt))
             {
+                var section = new VisualSection { Event = evt };
+                script.Sections.Add(section);
+                index = ParseNestedBody(lines, index + 1, section.Blocks);
                 continue;
             }
 
-            // Section headers.
-            if (line.StartsWith("on_start", StringComparison.Ordinal) && line.Contains('{'))
-            {
-                current = AddSection(script, VisualEvent.OnStart);
-                depth = 1;
-                continue;
-            }
-
-            if (line.StartsWith("on_update", StringComparison.Ordinal) && line.Contains('{'))
-            {
-                current = AddSection(script, VisualEvent.OnUpdate);
-                depth = 1;
-                continue;
-            }
-
-            if (line.StartsWith("on_tick", StringComparison.Ordinal) && line.Contains('{'))
-            {
-                current = AddSection(script, VisualEvent.OnTick);
-                depth = 1;
-                continue;
-            }
-
-            if (line.StartsWith("on_stop", StringComparison.Ordinal) && line.Contains('{'))
-            {
-                current = AddSection(script, VisualEvent.OnStop);
-                depth = 1;
-                continue;
-            }
-
-            // catch(...) is an input block and goes into its own section.
             var catchMatch = Regex.Match(line,
                 @"^catch\(\s*on_(btn|mouse)\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)\s*\)\s*\{");
             if (catchMatch.Success)
@@ -78,73 +46,26 @@ public static class NcToVisual
                     Kind = catchMatch.Groups[3].Value.Trim(),
                 };
 
-                var section = AddSection(script, VisualEvent.OnUpdate);
+                var section = new VisualSection { Event = VisualEvent.OnUpdate };
                 section.Blocks.Add(input);
+                script.Sections.Add(section);
 
-                // Parse the catch body into the children of the input block.
-                i = ReadBlock(lines, i + 1, childLine =>
-                {
-                    var block = ParseStatement(childLine);
-                    if (block is not null)
-                    {
-                        input.Children.Add(block);
-                    }
-                });
-
-                current = null;
-                depth = 0;
+                // The header line already opened the block, so parse body lines
+                // starting from the next one with depth 1.
+                index = ParseNestedBody(lines, index + 1, input.Children);
                 continue;
             }
 
-            // Other top level section headers: ignore the header, keep contents.
-            if (line.StartsWith("settings", StringComparison.Ordinal) ||
-                line.StartsWith("scene_obj", StringComparison.Ordinal) ||
-                line.StartsWith("initc", StringComparison.Ordinal) ||
-                line.StartsWith("func ", StringComparison.Ordinal))
+            // Skip settings, scene_obj, initc, func headers and their bodies.
+            if (StartsSectionBody(line))
             {
-                current = null;
-                depth = 0;
+                index = SkipBlock(lines, index + 1);
                 continue;
             }
 
-            if (line.StartsWith("msg(", StringComparison.Ordinal) ||
-                line.StartsWith("collision(", StringComparison.Ordinal) ||
-                line.StartsWith("trigger(", StringComparison.Ordinal) ||
-                line.StartsWith("exit(", StringComparison.Ordinal) ||
-                line.StartsWith("fortime(", StringComparison.Ordinal))
-            {
-                current = null;
-                continue;
-            }
-
-            // Closing braces at the top level.
-            if (line == "}" || line == "};")
-            {
-                if (depth > 0)
-                {
-                    depth--;
-                    if (depth == 0)
-                    {
-                        current = null;
-                    }
-                }
-                continue;
-            }
-
-            if (current is null)
-            {
-                continue;
-            }
-
-            // Inside an event section: parse statements.
-            var parsed = ParseStatement(line);
-            if (parsed is not null)
-            {
-                current.Blocks.Add(parsed);
-            }
+            index++;
         }
 
-        // Keep at least one section so the panel is usable after opening a file.
         if (script.Sections.Count == 0)
         {
             script.Sections.Add(new VisualSection { Event = VisualEvent.OnStart });
@@ -153,54 +74,223 @@ public static class NcToVisual
         return script;
     }
 
-    private static VisualSection AddSection(VisualScript script, VisualEvent evt)
+    /// <summary>Strips comments and blank lines, keeps the rest verbatim.</summary>
+    private static List<string> Normalise(string source)
     {
-        // Reuse the last section when it is the same event and still empty.
-        var last = script.Sections.LastOrDefault();
-        if (last is not null && last.Event == evt && last.Blocks.Count == 0)
+        var result = new List<string>();
+
+        foreach (var raw in source.Replace("\r\n", "\n").Split('\n'))
         {
-            return last;
+            var line = StripComment(raw).TrimEnd();
+            if (line.Trim().Length > 0)
+            {
+                result.Add(line.Trim());
+            }
         }
 
-        var section = new VisualSection { Event = evt };
-        script.Sections.Add(section);
-        return section;
+        return result;
+    }
+
+    private static bool TrySectionHeader(string line, out VisualEvent evt)
+    {
+        evt = VisualEvent.OnUpdate;
+
+        if (!line.Contains('{'))
+        {
+            return false;
+        }
+
+        if (line.StartsWith("on_start", StringComparison.Ordinal)) { evt = VisualEvent.OnStart; return true; }
+        if (line.StartsWith("on_update", StringComparison.Ordinal)) { evt = VisualEvent.OnUpdate; return true; }
+        if (line.StartsWith("on_tick", StringComparison.Ordinal)) { evt = VisualEvent.OnTick; return true; }
+        if (line.StartsWith("on_stop", StringComparison.Ordinal)) { evt = VisualEvent.OnStop; return true; }
+
+        return false;
+    }
+
+    private static bool StartsSectionBody(string line)
+    {
+        return line.StartsWith("settings", StringComparison.Ordinal) ||
+               line.StartsWith("scene_obj", StringComparison.Ordinal) ||
+               line.StartsWith("initc", StringComparison.Ordinal) ||
+               line.StartsWith("func ", StringComparison.Ordinal) ||
+               line.StartsWith("settings {", StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// Reads lines until the matching closing brace. Calls <paramref name="onLine"/>
-    /// for each inner statement and returns the index of the closing line.
+    /// Parses statements until the matching closing brace. Returns the index of
+    /// the line after the closing brace.
     /// </summary>
-    private static int ReadBlock(string[] lines, int start, Action<string> onLine)
+    private static int ParseBlock(List<string> lines, int start, ObservableCollection<VisualBlock> target)
     {
         var depth = 1;
+        var index = start;
 
-        for (var i = start; i < lines.Length; i++)
+        while (index < lines.Count)
         {
-            var line = StripComment(lines[i]).Trim();
-            if (line.Length == 0)
-            {
-                continue;
-            }
+            var line = lines[index];
 
-            depth += CountChar(line, '{');
-            depth -= CountChar(line, '}');
+            depth += Count(line, '{');
+            depth -= Count(line, '}');
 
             if (depth <= 0)
             {
-                return i;
+                return index + 1;
             }
 
-            if (line != "{" && line != "}")
+            // Nested control flow: if / loop / for_each.
+            var ifMatch = Regex.Match(line, @"^if\s*\((.*?)\)\s*\{");
+            if (ifMatch.Success)
             {
-                onLine(line);
+                var block = new IfBlock { Condition = ifMatch.Groups[1].Value.Trim() };
+                target.Add(block);
+                index = ParseNestedBody(lines, index + 1, block.Children);
+                continue;
             }
+
+            var elifMatch = Regex.Match(line, @"^elif\s*\((.*?)\)\s*\{");
+            if (elifMatch.Success)
+            {
+                // Attach the elif branch to the last if block.
+                var ifBlock = target.OfType<IfBlock>().LastOrDefault();
+                if (ifBlock is not null)
+                {
+                    ifBlock.ElseCondition = elifMatch.Groups[1].Value.Trim();
+                    index = ParseNestedBody(lines, index + 1, ifBlock.ElseChildren);
+                    continue;
+                }
+                index = SkipBlock(lines, index + 1);
+                continue;
+            }
+
+            var loopMatch = Regex.Match(line, @"^loop\s*\(\s*(\d+)\s*\)\s*\{");
+            if (loopMatch.Success)
+            {
+                var block = new LoopBlock
+                {
+                    Count = int.Parse(loopMatch.Groups[1].Value, CultureInfo.InvariantCulture),
+                };
+                target.Add(block);
+                index = ParseNestedBody(lines, index + 1, block.Children);
+                continue;
+            }
+
+            var eachMatch = Regex.Match(line, @"^for_each\s*\(\s*([^)]+?)\s*\)\s*\{");
+            if (eachMatch.Success)
+            {
+                var block = new ForEachBlock { Tag = eachMatch.Groups[1].Value.Trim() };
+                target.Add(block);
+                index = ParseNestedBody(lines, index + 1, block.Children);
+                continue;
+            }
+
+            // Plain statements.
+            var parsed = ParseStatement(line);
+            if (parsed is not null)
+            {
+                target.Add(parsed);
+            }
+
+            index++;
         }
 
-        return lines.Length - 1;
+        return index;
     }
 
-    private static int CountChar(string text, char c)
+    /// <summary>
+    /// Parses a block body whose opening brace was already consumed by the
+    /// caller. Uses the same nested control flow handling as ParseBlock.
+    /// </summary>
+    private static int ParseNestedBody(List<string> lines, int start,
+        ObservableCollection<VisualBlock> target)
+    {
+        var index = start;
+
+        while (index < lines.Count)
+        {
+            var line = lines[index];
+
+            // A closing brace at this level ends the block.
+            if (line.StartsWith('}'))
+            {
+                return index + 1;
+            }
+
+            // Nested control flow: the recursion consumes its own closing brace,
+            // so the brace of the header line is not counted here.
+            var ifMatch = Regex.Match(line, @"^if\s*\((.*?)\)\s*\{");
+            if (ifMatch.Success)
+            {
+                var block = new IfBlock { Condition = ifMatch.Groups[1].Value.Trim() };
+                target.Add(block);
+                index = ParseNestedBody(lines, index + 1, block.Children);
+                continue;
+            }
+
+            var elifMatch = Regex.Match(line, @"^elif\s*\((.*?)\)\s*\{");
+            if (elifMatch.Success)
+            {
+                var ifBlock = target.OfType<IfBlock>().LastOrDefault();
+                if (ifBlock is not null)
+                {
+                    ifBlock.ElseCondition = elifMatch.Groups[1].Value.Trim();
+                    index = ParseNestedBody(lines, index + 1, ifBlock.ElseChildren);
+                    continue;
+                }
+                index = SkipBlock(lines, index + 1);
+                continue;
+            }
+
+            var loopMatch = Regex.Match(line, @"^loop\s*\(\s*(\d+)\s*\)\s*\{");
+            if (loopMatch.Success)
+            {
+                var block = new LoopBlock
+                {
+                    Count = int.Parse(loopMatch.Groups[1].Value, CultureInfo.InvariantCulture),
+                };
+                target.Add(block);
+                index = ParseNestedBody(lines, index + 1, block.Children);
+                continue;
+            }
+
+            var eachMatch = Regex.Match(line, @"^for_each\s*\(\s*([^)]+?)\s*\)\s*\{");
+            if (eachMatch.Success)
+            {
+                var block = new ForEachBlock { Tag = eachMatch.Groups[1].Value.Trim() };
+                target.Add(block);
+                index = ParseNestedBody(lines, index + 1, block.Children);
+                continue;
+            }
+
+            var parsed = ParseStatement(line);
+            if (parsed is not null)
+            {
+                target.Add(parsed);
+            }
+
+            index++;
+        }
+
+        return index;
+    }
+
+    /// <summary>Skips a block body, returning the line after its closing brace.</summary>
+    private static int SkipBlock(List<string> lines, int start)
+    {
+        var depth = 1;
+        for (var i = start; i < lines.Count; ++i)
+        {
+            depth += Count(lines[i], '{');
+            depth -= Count(lines[i], '}');
+            if (depth <= 0)
+            {
+                return i + 1;
+            }
+        }
+        return lines.Count;
+    }
+
+    private static int Count(string text, char c)
     {
         var count = 0;
         foreach (var ch in text)
@@ -219,7 +309,6 @@ public static class NcToVisual
         return index >= 0 ? line[..index] : line;
     }
 
-    /// <summary>Maps one nc statement to a block, or null when unsupported.</summary>
     private static VisualBlock? ParseStatement(string line)
     {
         line = line.Trim().TrimEnd(';').Trim();
@@ -239,14 +328,12 @@ public static class NcToVisual
             };
         }
 
-        // jump(8)
         var jump = Regex.Match(line, @"^jump\(\s*([-\d.]+)\s*\)");
         if (jump.Success)
         {
             return new MotionBlock { Kind = "jump", Amount = ParseFloat(jump.Groups[1].Value) };
         }
 
-        // move(forward, 5)
         var move = Regex.Match(line, @"^move\(\s*(\w+)\s*,\s*([-\d.]+)\s*\)");
         if (move.Success)
         {
@@ -258,21 +345,18 @@ public static class NcToVisual
             };
         }
 
-        // console("text")
         var console = Regex.Match(line, "^console\\(\\s*\"([^\"]*)\"\\s*\\)");
         if (console.Success)
         {
             return new ConsoleBlock { Message = Unescape(console.Groups[1].Value) };
         }
 
-        // msg(name)
         var msg = Regex.Match(line, @"^msg\(\s*([\w.]*)\s*\)");
         if (msg.Success)
         {
             return new MessageBlock { Name = msg.Groups[1].Value };
         }
 
-        // set_active(target, true)
         var setActive = Regex.Match(line, @"^set_active\(\s*([\w.]+)\s*,\s*(true|false)\s*\)");
         if (setActive.Success)
         {
@@ -284,14 +368,12 @@ public static class NcToVisual
             };
         }
 
-        // destroy(target)
         var destroy = Regex.Match(line, @"^destroy\(\s*([\w.]+)\s*\)");
         if (destroy.Success)
         {
             return new ObjectBlock { Kind = "destroy", Target = destroy.Groups[1].Value };
         }
 
-        // spawn(target, pos(x, y, z))
         var spawn = Regex.Match(line, @"^spawn\(\s*([\w.]+)");
         if (spawn.Success)
         {

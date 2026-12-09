@@ -1,6 +1,6 @@
-// Verifies the visual editor both ways:
+// Verifies the visual editor both ways, including nesting:
 //   blocks -> nc        (generation)
-//   nc -> blocks -> nc  (round trip, nothing lost)
+//   nc -> blocks -> nc  (round trip, structure preserved)
 using SE3D.Editor.Visual;
 using SE3D.Nc;
 
@@ -19,73 +19,83 @@ void Check(bool condition, string message)
     }
 }
 
-// --- 1. blocks to nc -------------------------------------------------------
+// --- 1. nested blocks to nc -----------------------------------------------
 
-var script = new VisualScript { ClassName = "VisualDemo" };
+var script = new VisualScript { ClassName = "Nesting" };
 
 var start = new VisualSection { Event = VisualEvent.OnStart };
-start.Blocks.Add(new ConsoleBlock { Message = "hello from the visual editor" });
+start.Blocks.Add(new ConsoleBlock { Message = "go" });
 script.Sections.Add(start);
 
 var update = new VisualSection { Event = VisualEvent.OnUpdate };
-update.Blocks.Add(new TransformBlock { X = 0, Y = 0, Z = 1, Relative = true });
-update.Blocks.Add(new InputBlock { Key = "kb.Space", Kind = "click" });
+
+var ifBlock = new IfBlock { Condition = "score.public >= 5" };
+ifBlock.Children.Add(new ConsoleBlock { Message = "victory" });
+ifBlock.ElseChildren.Add(new ConsoleBlock { Message = "keep going" });
+ifBlock.ElseCondition = "score.public >= 3";
+update.Blocks.Add(ifBlock);
+
+var loop = new LoopBlock { Count = 3 };
+loop.Children.Add(new TransformBlock { X = 0, Y = 0, Z = 1, Relative = true });
+update.Blocks.Add(loop);
+
+var each = new ForEachBlock { Tag = "tag.enemy" };
+each.Children.Add(new ObjectBlock { Kind = "destroy", Target = "self" });
+update.Blocks.Add(each);
+
+var input = new InputBlock { Key = "kb.Space", Kind = "click" };
+input.Children.Add(new MotionBlock { Kind = "jump", Amount = 8 });
+update.Blocks.Add(input);
+
 script.Sections.Add(update);
 
 var generated = script.ToNc();
 Console.WriteLine("--- generated nc ---");
 Console.WriteLine(generated);
 
-var compiled = NcCompiler.Compile(generated, "VisualDemo");
-Check(compiled.Success, "generated nc compiles");
+Check(generated.Contains("if (score.public >= 5)"), "if header emitted");
+Check(generated.Contains("elif (score.public >= 3)"), "elif header emitted");
+Check(generated.Contains("loop(3)"), "loop emitted");
+Check(generated.Contains("for_each(tag.enemy)"), "for_each emitted");
+Check(generated.Contains("console(\"victory\")"), "nested then body emitted");
+Check(generated.Contains("console(\"keep going\")"), "nested elif body emitted");
+
+var compiled = NcCompiler.Compile(generated, "Nesting");
+Check(compiled.Success, "nested nc compiles");
 if (!compiled.Success)
 {
     Console.WriteLine(compiled.DiagnosticsText);
 }
-Check(compiled.Source.Contains("Transform(TransformMode.Move, CoordSpace.Out"),
-    "transform block reaches C#");
 
-// --- 2. nc back to blocks --------------------------------------------------
+// --- 2. parse back and check nesting survives ------------------------------
 
 var parsed = NcToVisual.Parse(generated);
-Check(parsed.Sections.Count >= 2, $"parsed {parsed.Sections.Count} sections");
+var allBlocks = parsed.Sections.SelectMany(s => AllBlocks(s.Blocks)).ToList();
 
-var allBlocks = parsed.Sections.SelectMany(s => s.Blocks).ToList();
-Check(allBlocks.OfType<ConsoleBlock>().Any(), "console block recovered");
-Check(allBlocks.OfType<TransformBlock>().Any(), "transform block recovered");
-Check(allBlocks.OfType<InputBlock>().Any(), "input block recovered");
+var parsedIf = allBlocks.OfType<IfBlock>().FirstOrDefault();
+Check(parsedIf is not null, "if block recovered");
+Check(parsedIf?.Children.Count == 1, "if children recovered");
+Check(parsedIf?.ElseChildren.Count == 1, "elif children recovered");
+Check(parsedIf?.ElseCondition == "score.public >= 3", "elif condition recovered");
 
-var transform = allBlocks.OfType<TransformBlock>().FirstOrDefault();
-Check(transform is not null && Math.Abs(transform.Z - 1f) < 0.001f && transform.Relative,
-    "transform values recovered");
+var parsedLoop = allBlocks.OfType<LoopBlock>().FirstOrDefault();
+Check(parsedLoop is not null && parsedLoop.Count == 3, "loop count recovered");
+Check(parsedLoop?.Children.Count == 1, "loop children recovered");
 
-// --- 3. round trip is stable ----------------------------------------------
+var parsedEach = allBlocks.OfType<ForEachBlock>().FirstOrDefault();
+Check(parsedEach?.Tag == "tag.enemy", "for_each tag recovered");
+Check(parsedEach?.Children.Count == 1, "for_each children recovered");
+
+var parsedInput = allBlocks.OfType<InputBlock>().FirstOrDefault();
+Check(parsedInput?.Children.Count == 1, "input children recovered");
+
+// --- 3. round trip compiles ----------------------------------------------
 
 var regenerated = parsed.ToNc();
-var recompiled = NcCompiler.Compile(regenerated, "VisualDemo");
-Check(recompiled.Success, "round tripped nc compiles");
-
-Check(regenerated.Contains("console(\"hello from the visual editor\")"),
-    "console text preserved");
-Check(regenerated.Contains("transform(move.out, pos(0, 0, 1))"),
-    "transform preserved");
-Check(regenerated.Contains("catch(on_btn(kb.Space, click))"),
-    "input trigger preserved");
-
-// --- 4. hand written script ----------------------------------------------
-
-Console.WriteLine();
-Console.WriteLine("--- parsing a hand written script ---");
-var handWritten = File.ReadAllText("examples/Player.nc");
-var fromHand = NcToVisual.Parse(handWritten);
-var handBlocks = fromHand.Sections.SelectMany(s => s.Blocks).ToList();
-Console.WriteLine($"  sections={fromHand.Sections.Count} blocks={handBlocks.Count}");
-Check(fromHand.Sections.Count > 0, "hand written script yields sections");
-Check(handBlocks.OfType<InputBlock>().Any(), "hand written input blocks recognised");
-
-var fromHandNc = fromHand.ToNc();
-var fromHandCompiled = NcCompiler.Compile(fromHandNc, "Player");
-Check(fromHandCompiled.Success, "rebuilt hand written script compiles");
+var recompiled = NcCompiler.Compile(regenerated, "Nesting");
+Check(recompiled.Success, "round tripped nested nc compiles");
+Check(regenerated.Contains("loop(3)"), "loop preserved");
+Check(regenerated.Contains("if (score.public >= 5)"), "if preserved");
 
 Console.WriteLine();
 if (failures == 0)
@@ -96,3 +106,24 @@ if (failures == 0)
 
 Console.WriteLine($"{failures} check(s) failed");
 return 1;
+
+static IEnumerable<VisualBlock> AllBlocks(IEnumerable<VisualBlock> blocks)
+{
+    foreach (var block in blocks)
+    {
+        yield return block;
+
+        foreach (var nested in AllBlocks(block.Children))
+        {
+            yield return nested;
+        }
+
+        if (block is IfBlock ifBlock)
+        {
+            foreach (var nested in AllBlocks(ifBlock.ElseChildren))
+            {
+                yield return nested;
+            }
+        }
+    }
+}

@@ -1,0 +1,148 @@
+{
+  "format": "se3d.scene.v1",
+  "nodes": [
+    {
+      "name": "Environment",
+      "kind": "object",
+      "transform": { "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1] },
+      "children": [
+        {
+          "name": "Sun",
+          "kind": "light",
+          "transform": { "position": [-6, 14, -6], "rotation": [52, -38, 0], "scale": [1, 1, 1] },
+          "light": {
+            "type": "directional",
+            "color": [1, 0.96, 0.88],
+            "intensity": 1.15,
+            "range": 40,
+            "spot_angle": 30
+          }
+        },
+        {
+          "name": "MainCamera",
+          "kind": "camera",
+          "transform": { "position": [0, 6, 14], "rotation": [18, 0, 0], "scale": [1, 1, 1] },
+          "camera": { "fov": 60, "near": 0.1, "far": 300 }
+        },
+        {
+          "name": "Ground",
+          "kind": "object",
+          "transform": { "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1] },
+          "mesh": "plane",
+          "material": {
+            "albedo": [0.16, 0.19, 0.22],
+            "metallic": 0,
+            "roughness": 0.95,
+            "emissive": 0,
+            "opacity": 1
+          },
+          "collider": { "kind": "box", "half": [20, 0.25, 20], "static": true, "mass": 0 }
+        }
+      ]
+    },
+
+    {
+      "name": "Platforms",
+      "kind": "object",
+      "transform": { "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1] },
+      "children": [
+        {
+          "name": "Step_01",
+          "kind": "object",
+          "transform": { "position": [-5, 0, -2], "rotation": [0, 0, 0], "scale": [1, 1, 1] },
+          "mesh": "cube",
+          "material": { "albedo": [0.28, 0.42, 0.62], "metallic": 0, "roughness": 0.8, "emissive": 0, "opacity": 1 },
+          "collider": { "kind": "box", "half": [1.5, 0.4, 1.5], "static": true, "mass": 0 }
+        },
+        {
+          "name": "Step_02",
+          "kind": "object",
+          "transform": { "position": [-1.5, 0, -4], "rotation": [0, 0, 0], "scale": [1, 1, 1] },
+          "mesh": "cube",
+          "material": { "albedo": [0.30, 0.48, 0.70], "metallic": 0, "roughness": 0.75, "emissive": 0, "opacity": 1 },
+          "collider": { "kind": "box", "half": [1.5, 0.8, 1.5], "static": true, "mass": 0 }
+        },
+        {
+          "name": "Step_03",
+          "kind": "object",
+          "transform": { "position": [2.5, 0, -6], "rotation": [0, 0, 0], "scale": [1, 1, 1] },
+          "mesh": "cube",
+          "material": { "albedo": [0.32, 0.54, 0.76], "metallic": 0, "roughness": 0.7, "emissive": 0, "opacity": 1 },
+          "collider": { "kind": "box", "half": [1.5, 1.2, 1.5], "static": true, "mass": 0 }
+        },
+        {
+          "name": "Tower",
+          "kind": "object",
+          "transform": { "position": [7, 0, -9], "rotation": [0, 0, 0], "scale": [1, 1, 1] },
+          "mesh": "cube",
+          "material": { "albedo": [0.36, 0.60, 0.82], "metallic": 0, "roughness": 0.65, "emissive": 0, "opacity": 1 },
+          "collider": { "kind": "box", "half": [2, 2.0, 2], "static": true, "mass": 0 }
+        },
+        {
+          "name": "Wall",
+          "kind": "object",
+          "transform": { "position": [-9, 0, -6], "rotation": [0, 0, 0], "scale": [1, 1, 1] },
+          "mesh": "cube",
+          "material": { "albedo": [0.42, 0.30, 0.28], "metallic": 0, "roughness": 0.9, "emissive": 0, "opacity": 1 },
+          "collider": { "kind": "box", "half": [0.6, 2.2, 3], "static": true, "mass": 0 }
+        }
+      ]
+    },
+
+    {
+      "name": "Coins",
+      "kind": "object",
+      "transform": { "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1] },
+      "children": [
+        {
+          "name": "Coin_01",
+          "kind": "object",
+          "tags": "coin",
+          "transform": { "position": [-5, 1.4, -2], "rotation": [0, 0, 0], "scale": [0.5, 0.5, 0.5] },
+          "mesh": "torus",
+          "material": { "albedo": [1, 0.82, 0.25], "metallic": 0.8, "roughness": 0.25, "emissive": 0.9, "opacity": 1 }
+        }
+      ]
+    },
+
+    {
+      "name": "Player",
+      "kind": "object",
+      "tags": "player",
+      "script": "scripts/PlatformerPlayer.nc",
+      "transform": { "position": [0, 0, 2], "rotation": [0, 0, 0], "scale": [1, 1, 1] },
+      "children": [
+        {
+          "name": "Body",
+          "kind": "object",
+          "transform": { "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": [0.9, 1.4, 0.9] },
+          "mesh": "cube",
+          "material": { "albedo": [0.35, 0.72, 0.95], "metallic": 0.2, "roughness": 0.35, "emissive": 0.15, "opacity": 1 }
+        },
+        {
+          "name": "Head",
+          "kind": "object",
+          "transform": { "position": [0, 1.55, 0], "rotation": [0, 0, 0], "scale": [0.45, 0.45, 0.45] },
+          "mesh": "sphere",
+          "material": { "albedo": [0.94, 0.80, 0.64], "metallic": 0, "roughness": 0.6, "emissive": 0, "opacity": 1 }
+        }
+      ]
+    },
+
+    {
+      "name": "Goal",
+      "kind": "object",
+      "transform": { "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1] },
+      "children": [
+        {
+          "name": "Gate",
+          "kind": "object",
+          "tags": "goal",
+          "transform": { "position": [7, 4.2, -9], "rotation": [0, 0, 0], "scale": [1, 1, 1] },
+          "mesh": "cylinder",
+          "material": { "albedo": [0.30, 0.95, 0.45], "metallic": 0.4, "roughness": 0.3, "emissive": 1.4, "opacity": 1 }
+        }
+      ]
+    }
+  ]
+}

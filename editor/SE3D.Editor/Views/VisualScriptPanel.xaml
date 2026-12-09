@@ -7,6 +7,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" MinHeight="90" />
                 <RowDefinition Height="5" />
                 <RowDefinition Height="Auto" />
@@ -50,20 +51,35 @@
                     <Button Content="Object" Style="{StaticResource Button.Ghost}"
                             Padding="8,4" Margin="0,0,5,0" Click="OnAddObject" FontSize="11" />
                     <Button Content="Message" Style="{StaticResource Button.Ghost}"
-                            Padding="8,4" Click="OnAddMessage" FontSize="11" />
+                            Padding="8,4" Margin="0,0,5,0" Click="OnAddMessage" FontSize="11" />
+                    <Button Content="If" Style="{StaticResource Button.Ghost}"
+                            Padding="8,4" Margin="0,0,5,0" Click="OnAddIf" FontSize="11" />
+                    <Button Content="Loop" Style="{StaticResource Button.Ghost}"
+                            Padding="8,4" Margin="0,0,5,0" Click="OnAddLoop" FontSize="11" />
+                    <Button Content="For each" Style="{StaticResource Button.Ghost}"
+                            Padding="8,4" Click="OnAddForEach" FontSize="11" />
                 </WrapPanel>
             </Border>
 
+            <!-- Nest target indicator -->
+            <Border Grid.Row="2" Background="{StaticResource Brush.Panel}"
+                    BorderBrush="{StaticResource Brush.Border}" BorderThickness="0,0,0,1"
+                    Padding="8,4">
+                <TextBlock x:Name="NestHint" Text="Adding to: section"
+                           Style="{StaticResource Text.Faint}" FontSize="10.5"
+                           TextTrimming="CharacterEllipsis" />
+            </Border>
+
             <!-- Blocks -->
-            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="6,6">
+            <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" Padding="6,6">
                 <ItemsControl x:Name="SectionList" />
             </ScrollViewer>
 
-            <GridSplitter Grid.Row="3" Height="5" HorizontalAlignment="Stretch"
+            <GridSplitter Grid.Row="4" Height="5" HorizontalAlignment="Stretch"
                           ResizeBehavior="PreviousAndNext" />
 
             <!-- Live nc preview -->
-            <Grid Grid.Row="4" MaxHeight="120" MinHeight="50">
+            <Grid Grid.Row="5" MaxHeight="120" MinHeight="50">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />

@@ -70,6 +70,22 @@ typedef struct se3d_camera {
     float far_plane;
 } se3d_camera;
 
+// Collider shapes for physics. None means the node has no body.
+typedef enum se3d_collider_kind {
+    SE3D_COLLIDER_NONE = 0,
+    SE3D_COLLIDER_BOX = 1,
+    SE3D_COLLIDER_SPHERE = 2,
+    SE3D_COLLIDER_CAPSULE = 3,
+    SE3D_COLLIDER_MESH = 4    // uses the mesh bounds as a box
+} se3d_collider_kind;
+
+typedef struct se3d_collider {
+    int   kind;         // se3d_collider_kind
+    float halfX, halfY, halfZ;  // box half extents, sphere radius in halfX
+    int   isStatic;     // 1 = never moves, 0 = simulated
+    float mass;         // used when isStatic is 0
+} se3d_collider;
+
 // Read-only copy used by the renderer so it never touches live scene memory.
 typedef struct se3d_node_snapshot {
     int            parent;
@@ -80,6 +96,7 @@ typedef struct se3d_node_snapshot {
     se3d_material  material;
     se3d_light     light;
     se3d_camera    camera;
+    se3d_collider  collider;
 } se3d_node_snapshot;
 
 // Lifetime ---------------------------------------------------------------
@@ -127,22 +144,6 @@ SE3D_API int         se3d_scene_has_tag(se3d_scene* scene, int index, const char
 SE3D_API int se3d_scene_duplicate_node(se3d_scene* scene, int index, const char* newName);
 
 // Appearance ------------------------------------------------------------
-
-// Collider shapes for physics. None means the node has no body.
-typedef enum se3d_collider_kind {
-    SE3D_COLLIDER_NONE = 0,
-    SE3D_COLLIDER_BOX = 1,
-    SE3D_COLLIDER_SPHERE = 2,
-    SE3D_COLLIDER_CAPSULE = 3,
-    SE3D_COLLIDER_MESH = 4    // uses the mesh bounds as a box
-} se3d_collider_kind;
-
-typedef struct se3d_collider {
-    int   kind;         // se3d_collider_kind
-    float halfX, halfY, halfZ;  // box half extents, sphere radius in halfX
-    int   isStatic;     // 1 = never moves, 0 = simulated
-    float mass;         // used when isStatic is 0
-} se3d_collider;
 
 SE3D_API void se3d_scene_set_collider(se3d_scene* scene, int index, const se3d_collider* c);
 SE3D_API void se3d_scene_get_collider(se3d_scene* scene, int index, se3d_collider* out);

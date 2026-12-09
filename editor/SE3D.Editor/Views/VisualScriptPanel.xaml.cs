@@ -8,16 +8,20 @@ using SE3D.Editor.Visual;
 namespace SE3D.Editor.Views;
 
 /// <summary>
-/// Visual script editor.
+/// Visual script editor, Scratch style.
 ///
 /// Deliberately a *view* over nc, not a replacement: every edit regenerates the
-/// nc text in the preview, and saving writes a normal .nc file. A hand written
-/// script can be modelled here and the result stays valid nc.
+/// nc text in the preview, and saving writes a normal .nc file. Blocks nest like
+/// Scratch, and "add to" targets the currently selected container.
 /// </summary>
 public partial class VisualScriptPanel : UserControl
 {
     private readonly VisualScript _script = new();
     private VisualSection _active = new();
+
+    // Where new blocks go: null means the current section, otherwise the block
+    // whose children receive the next block.
+    private VisualBlock? _nestTarget;
 
     public VisualScriptPanel()
     {
@@ -29,7 +33,6 @@ public partial class VisualScriptPanel : UserControl
         Rebuild();
     }
 
-    /// <summary>Raised after a block is added, so the host can log it.</summary>
     public event Action<VisualScript>? Changed;
 
     private void Rebuild()
@@ -41,14 +44,15 @@ public partial class VisualScriptPanel : UserControl
             SectionList.Items.Add(BuildSectionCard(section));
         }
 
+        UpdateNestHint();
         RefreshCode();
     }
 
-    /// <summary>Called after a block is added so the card grows immediately.</summary>
-    private void OnBlockAdded()
+    private void UpdateNestHint()
     {
-        // The active section is the last one, which is the visual "current".
-        Rebuild();
+        NestHint.Text = _nestTarget is null
+            ? "Adding to: section"
+            : $"Adding to: {_nestTarget.Title}";
     }
 
     private UIElement BuildSectionCard(VisualSection section)
@@ -65,9 +69,10 @@ public partial class VisualScriptPanel : UserControl
 
         var stack = new StackPanel();
 
-        // Header: event selector and delete.
+        // Header: event selector, target-section button, delete.
         var header = new Grid();
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var selector = new ComboBox
@@ -83,6 +88,22 @@ public partial class VisualScriptPanel : UserControl
         };
         header.Children.Add(selector);
 
+        var targetButton = new Button
+        {
+            Content = "use",
+            Style = (Style)Application.Current.Resources["Button.Toolbar"],
+            ToolTip = "Add new blocks to this section",
+            Margin = new Thickness(4, 0, 0, 0),
+        };
+        targetButton.SetValue(Grid.ColumnProperty, 1);
+        targetButton.Click += (_, _) =>
+        {
+            _nestTarget = null;
+            _active = section;
+            UpdateNestHint();
+        };
+        header.Children.Add(targetButton);
+
         var remove = new Button
         {
             Content = "x",
@@ -90,7 +111,7 @@ public partial class VisualScriptPanel : UserControl
             Margin = new Thickness(4, 0, 0, 0),
             ToolTip = "Remove section",
         };
-        remove.SetValue(Grid.ColumnProperty, 1);
+        remove.SetValue(Grid.ColumnProperty, 2);
         remove.Click += (_, _) =>
         {
             if (_script.Sections.Count <= 1)
@@ -98,16 +119,18 @@ public partial class VisualScriptPanel : UserControl
                 return;
             }
             _script.Sections.Remove(section);
+            _nestTarget = null;
+            _active = _script.Sections[0];
             Rebuild();
         };
         header.Children.Add(remove);
 
         stack.Children.Add(header);
 
-        // Blocks.
+        // Blocks, nested.
         foreach (var block in section.Blocks)
         {
-            stack.Children.Add(BuildBlockRow(section, block));
+            stack.Children.Add(BuildBlock(section, block, 0));
         }
 
         if (section.Blocks.Count == 0)
@@ -124,7 +147,8 @@ public partial class VisualScriptPanel : UserControl
         return card;
     }
 
-    private UIElement BuildBlockRow(VisualSection section, VisualBlock block)
+    /// <summary>Builds a block card and, when it nests, its children at depth+1.</summary>
+    private UIElement BuildBlock(VisualSection section, VisualBlock block, int depth)
     {
         var outer = new Border
         {
@@ -137,7 +161,7 @@ public partial class VisualScriptPanel : UserControl
 
         var stack = new StackPanel();
 
-        // Header row: title, subtitle, expand and remove.
+        // Header row.
         var header = new Grid { Margin = new Thickness(7, 5, 7, 5) };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -163,18 +187,35 @@ public partial class VisualScriptPanel : UserControl
 
         header.Children.Add(text);
 
-        // Fields panel, hidden until the block is expanded.
+        // Field editor, hidden until expanded.
         var fieldsPanel = BuildFields(block);
         fieldsPanel.Visibility = Visibility.Collapsed;
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+
+        if (block.CanNest)
+        {
+            var nest = new Button
+            {
+                Content = "+in",
+                Style = (Style)Application.Current.Resources["Button.Toolbar"],
+                ToolTip = "Add the next block inside this one",
+                FontSize = 10.5,
+            };
+            nest.Click += (_, _) =>
+            {
+                _nestTarget = block;
+                UpdateNestHint();
+            };
+            buttons.Children.Add(nest);
+        }
 
         var expand = new Button
         {
             Content = "edit",
             Style = (Style)Application.Current.Resources["Button.Toolbar"],
             FontSize = 10.5,
-            VerticalAlignment = VerticalAlignment.Top,
         };
-        expand.SetValue(Grid.ColumnProperty, 1);
         expand.Click += (_, _) =>
         {
             var show = fieldsPanel.Visibility != Visibility.Visible;
@@ -183,35 +224,10 @@ public partial class VisualScriptPanel : UserControl
 
             if (show)
             {
-                // Bring the freshly opened fields into view, otherwise they can
-                // open below the visible area of the dock.
                 Dispatcher.BeginInvoke(() => fieldsPanel.BringIntoView());
             }
         };
-        header.Children.Add(expand);
-
-        var remove = new Button
-        {
-            Content = "x",
-            Style = (Style)Application.Current.Resources["Button.Toolbar"],
-            VerticalAlignment = VerticalAlignment.Top,
-            ToolTip = "Remove block",
-        };
-        remove.SetValue(Grid.ColumnProperty, 2);
-        remove.Click += (_, _) =>
-        {
-            section.Blocks.Remove(block);
-            Rebuild();
-        };
-        header.Children.Add(remove);
-
-        // Up / down reorder, so blocks can be rearranged without rewriting.
-        var movePanel = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(4, 0, 0, 0),
-        };
+        buttons.Children.Add(expand);
 
         var up = new Button
         {
@@ -220,7 +236,7 @@ public partial class VisualScriptPanel : UserControl
             ToolTip = "Move up",
         };
         up.Click += (_, _) => MoveBlock(section, block, -1);
-        movePanel.Children.Add(up);
+        buttons.Children.Add(up);
 
         var down = new Button
         {
@@ -229,14 +245,46 @@ public partial class VisualScriptPanel : UserControl
             ToolTip = "Move down",
         };
         down.Click += (_, _) => MoveBlock(section, block, +1);
-        movePanel.Children.Add(down);
+        buttons.Children.Add(down);
 
-        movePanel.SetValue(Grid.ColumnProperty, 3);
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.Children.Add(movePanel);
+        var remove = new Button
+        {
+            Content = "x",
+            Style = (Style)Application.Current.Resources["Button.Toolbar"],
+            ToolTip = "Remove block",
+        };
+        remove.Click += (_, _) =>
+        {
+            section.Blocks.Remove(block);
+            if (ReferenceEquals(_nestTarget, block))
+            {
+                _nestTarget = null;
+            }
+            Rebuild();
+        };
+        buttons.Children.Add(remove);
+
+        buttons.SetValue(Grid.ColumnProperty, 1);
+        header.Children.Add(buttons);
 
         stack.Children.Add(header);
         stack.Children.Add(fieldsPanel);
+
+        // Children, indented to show nesting like Scratch.
+        if (block.CanNest && block.Children.Count > 0)
+        {
+            var childStack = new StackPanel
+            {
+                Margin = new Thickness(18, 0, 7, 6),
+            };
+
+            foreach (var child in block.Children)
+            {
+                childStack.Children.Add(BuildBlock(section, child, depth + 1));
+            }
+
+            stack.Children.Add(childStack);
+        }
 
         outer.Child = stack;
         return outer;
@@ -258,36 +306,25 @@ public partial class VisualScriptPanel : UserControl
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(70) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            var label = new TextBlock
+            row.Children.Add(new TextBlock
             {
                 Text = field.Label,
                 Style = (Style)Application.Current.Resources["Text.Faint"],
                 VerticalAlignment = VerticalAlignment.Center,
-            };
-            row.Children.Add(label);
+            });
 
-            var editor = BuildFieldEditor(block, field);
+            var editor = BuildFieldEditor(field);
             editor.SetValue(Grid.ColumnProperty, 1);
             row.Children.Add(editor);
 
             inner.Children.Add(row);
         }
 
-        if (block is InputBlock input)
-        {
-            inner.Children.Add(new TextBlock
-            {
-                Text = "Blocks added after this input land in its own section.",
-                Style = (Style)Application.Current.Resources["Text.Faint"],
-                TextWrapping = TextWrapping.Wrap,
-            });
-        }
-
         panel.Children.Add(inner);
         return panel;
     }
 
-    private UIElement BuildFieldEditor(VisualBlock block, VisualField field)
+    private UIElement BuildFieldEditor(VisualField field)
     {
         switch (field.Kind)
         {
@@ -351,35 +388,82 @@ public partial class VisualScriptPanel : UserControl
         }
     }
 
-    /// <summary>Moves a block within its section. Direction is -1 up, +1 down.</summary>
+    /// <summary>Moves a block within the list that owns it.</summary>
     private void MoveBlock(VisualSection section, VisualBlock block, int direction)
     {
-        var index = section.Blocks.IndexOf(block);
-        var target = index + direction;
-
-        if (index < 0 || target < 0 || target >= section.Blocks.Count)
+        var list = FindOwningList(section, block);
+        if (list is null)
         {
             return;
         }
 
-        section.Blocks.Move(index, target);
+        var index = list.IndexOf(block);
+        var target = index + direction;
+        if (index < 0 || target < 0 || target >= list.Count)
+        {
+            return;
+        }
+
+        list.Move(index, target);
         Rebuild();
     }
 
-    /// <summary>Rebuilds titles and the nc preview after any field edit.</summary>
-    private void RefreshBlockTitles()
+    /// <summary>Finds the collection that directly holds a block, nested or not.</summary>
+    private static System.Collections.ObjectModel.ObservableCollection<VisualBlock>? FindOwningList(
+        VisualSection section, VisualBlock block)
     {
-        Rebuild();
+        if (section.Blocks.Contains(block))
+        {
+            return section.Blocks;
+        }
+
+        foreach (var container in AllContainers(section.Blocks))
+        {
+            if (container.Children.Contains(block))
+            {
+                return container.Children;
+            }
+            if (container is IfBlock ifBlock && ifBlock.ElseChildren.Contains(block))
+            {
+                return ifBlock.ElseChildren;
+            }
+        }
+
+        return null;
     }
+
+    private static IEnumerable<VisualBlock> AllContainers(
+        System.Collections.ObjectModel.ObservableCollection<VisualBlock> blocks)
+    {
+        foreach (var block in blocks)
+        {
+            if (block.CanNest)
+            {
+                yield return block;
+
+                foreach (var nested in AllContainers(block.Children))
+                {
+                    yield return nested;
+                }
+
+                if (block is IfBlock ifBlock)
+                {
+                    foreach (var nested in AllContainers(ifBlock.ElseChildren))
+                    {
+                        yield return nested;
+                    }
+                }
+            }
+        }
+    }
+
+    private void RefreshBlockTitles() => Rebuild();
 
     private void RefreshCode()
     {
         CodePreview.Text = _script.ToNc();
         Changed?.Invoke(_script);
     }
-
-    private VisualSection? CurrentSection()
-        => _script.Sections.FirstOrDefault();
 
     // --- toolbar handlers -------------------------------------------------
 
@@ -388,6 +472,7 @@ public partial class VisualScriptPanel : UserControl
         var section = new VisualSection { Event = VisualEvent.OnUpdate };
         _script.Sections.Add(section);
         _active = section;
+        _nestTarget = null;
         Rebuild();
     }
 
@@ -409,16 +494,31 @@ public partial class VisualScriptPanel : UserControl
     private void OnAddMessage(object sender, RoutedEventArgs e)
         => AddBlock(new MessageBlock());
 
+    private void OnAddIf(object sender, RoutedEventArgs e)
+        => AddBlock(new IfBlock());
+
+    private void OnAddLoop(object sender, RoutedEventArgs e)
+        => AddBlock(new LoopBlock());
+
+    private void OnAddForEach(object sender, RoutedEventArgs e)
+        => AddBlock(new ForEachBlock());
+
     private void AddBlock(VisualBlock block)
     {
-        // Add to the last section so newly added blocks always land somewhere
-        // visible, matching where the user just was.
-        var section = _script.Sections.Count > 0
-            ? _script.Sections[^1]
-            : _active;
+        // Input handlers can only live at section level; everything else goes
+        // into the selected container when one is chosen.
+        var section = _active;
 
-        section.Blocks.Add(block);
-        OnBlockAdded();
+        if (block is InputBlock || _nestTarget is null)
+        {
+            section.Blocks.Add(block);
+        }
+        else
+        {
+            _nestTarget.Children.Add(block);
+        }
+
+        Rebuild();
         LogService.Info($"Visual: added block '{block.Title}'");
     }
 
@@ -489,6 +589,8 @@ public partial class VisualScriptPanel : UserControl
                 _script.Sections.Add(new VisualSection { Event = VisualEvent.OnStart });
             }
 
+            _active = _script.Sections[0];
+            _nestTarget = null;
             Rebuild();
             LogService.Info($"Visual script opened: {dialog.FileName}");
         }
