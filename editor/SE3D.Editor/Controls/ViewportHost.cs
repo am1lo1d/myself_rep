@@ -70,6 +70,9 @@ public sealed class ViewportHost : HwndHost
 
     public bool IsNativeRunning => _nativeOk;
 
+    /// <summary>Native viewport handle, for UI and follow bindings.</summary>
+    public IntPtr ViewportHandle => _viewport;
+
     /// <summary>Frame rate reported by the native renderer, or 0 when unavailable.</summary>
     public double NativeFps
         => _viewport != IntPtr.Zero ? se3d_viewport_fps(_viewport) : 0.0;

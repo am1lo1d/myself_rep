@@ -83,9 +83,55 @@ public sealed class GameWindow : Window
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern float se3d_viewport_fps(IntPtr viewport);
 
+    // --- UI layer ---------------------------------------------------------
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct UiRect
+    {
+        public float X, Y, W, H;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct UiColorNative
+    {
+        public float R, G, B, A;
+    }
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr se3d_ui_create();
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void se3d_ui_destroy(IntPtr ui);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void se3d_ui_begin(IntPtr ui, int width, int height);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void se3d_ui_label(IntPtr ui, float x, float y, IntPtr text,
+        float scale, UiColorNative color, int align);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void se3d_ui_panel(IntPtr ui, UiRect rect, UiColorNative color);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void se3d_ui_bar(IntPtr ui, UiRect rect, float value,
+        UiColorNative fill, UiColorNative background);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void se3d_viewport_set_ui(IntPtr viewport, IntPtr ui);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void se3d_viewport_follow(IntPtr viewport, IntPtr scene,
+        int nodeIndex, float distance, float height);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void se3d_viewport_size(IntPtr viewport, out int width, out int height);
+
     private IntPtr _scene = IntPtr.Zero;
     private IntPtr _viewport = IntPtr.Zero;
+    private IntPtr _ui = IntPtr.Zero;
     private GameWorld? _world;
+
     private ScriptRunner? _runner;
     private readonly ScriptCompiler _compiler = new();
 
@@ -100,6 +146,12 @@ public sealed class GameWindow : Window
         Height = 720;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = System.Windows.Media.Brushes.Black;
+
+        // The engine viewport covers the whole client area, so remove the frame
+        // and caption: otherwise the GL surface and the UI are offset from what
+        // the user sees. Esc closes the game.
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.CanResizeWithGrip;
 
         Loaded += (_, _) => Start(scenePath);
         Closed += (_, _) => Shutdown();
@@ -141,6 +193,20 @@ public sealed class GameWindow : Window
         if (_viewport != IntPtr.Zero)
         {
             se3d_viewport_set_scene(_viewport, _scene);
+
+            // UI overlay owned by the engine.
+            _ui = se3d_ui_create();
+            if (_ui != IntPtr.Zero)
+            {
+                se3d_viewport_set_ui(_viewport, _ui);
+            }
+
+            // Third person follow on the player node.
+            var player = FindNodeIndex("Player");
+            if (player >= 0)
+            {
+                se3d_viewport_follow(_viewport, _scene, player, 14f, 2f);
+            }
         }
 
         // Start scripts.
@@ -159,6 +225,26 @@ public sealed class GameWindow : Window
         _timer.Start();
 
         Title = $"SE3D Game - {started} script(s)";
+    }
+
+    private int FindNodeIndex(string name)
+    {
+        if (_scene == IntPtr.Zero)
+        {
+            return -1;
+        }
+
+        var count = se3d_scene_node_count(_scene);
+        for (var i = 0; i < count; i++)
+        {
+            var nodeName = Marshal.PtrToStringAnsi(se3d_scene_node_name(_scene, i));
+            if (string.Equals(nodeName, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
     private int CompileAndStart(string sceneDir)
@@ -361,7 +447,79 @@ public sealed class GameWindow : Window
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int virtualKey);
 
-    private void OnTick(object? sender, EventArgs e)    {
+    /// <summary>Copies the scripted UI into the native overlay for this frame.</summary>
+    private void PushUi()
+    {
+        if (_ui == IntPtr.Zero || _world is null)
+        {
+            return;
+        }
+
+        var width = (int)(ActualWidth * 1.0);
+        var height = (int)(ActualHeight * 1.0);
+        if (width <= 0 || height <= 0)
+        {
+            width = (int)Width;
+            height = (int)Height;
+        }
+
+        // Use the real render surface size so widget pixels match the framebuffer.
+        if (_viewport != IntPtr.Zero)
+        {
+            se3d_viewport_size(_viewport, out var surfaceWidth, out var surfaceHeight);
+            if (surfaceWidth > 0 && surfaceHeight > 0)
+            {
+                width = surfaceWidth;
+                height = surfaceHeight;
+            }
+        }
+
+        se3d_ui_begin(_ui, width, height);
+
+        foreach (var item in _world.UiItems)
+        {
+            var color = new UiColorNative
+            {
+                R = item.Color.R, G = item.Color.G, B = item.Color.B, A = item.Color.A,
+            };
+
+            switch (item.Kind)
+            {
+                case 0:
+                {
+                    var textPtr = Marshal.StringToHGlobalAnsi(item.Text ?? string.Empty);
+                    try
+                    {
+                        se3d_ui_label(_ui, item.X, item.Y, textPtr, item.Scale, color, item.Align);
+                    }
+                    finally
+                    {
+                        Marshal.FreeHGlobal(textPtr);
+                    }
+                    break;
+                }
+
+                case 1:
+                    se3d_ui_panel(_ui, new UiRect { X = item.X, Y = item.Y, W = item.W, H = item.H }, color);
+                    break;
+
+                case 2:
+                {
+                    var background = new UiColorNative
+                    {
+                        R = item.Background.R, G = item.Background.G,
+                        B = item.Background.B, A = item.Background.A,
+                    };
+                    se3d_ui_bar(_ui, new UiRect { X = item.X, Y = item.Y, W = item.W, H = item.H },
+                        item.Value, color, background);
+                    break;
+                }
+            }
+        }
+    }
+
+    private void OnTick(object? sender, EventArgs e)
+    {
         if (_runner is null)
         {
             return;
@@ -376,16 +534,23 @@ public sealed class GameWindow : Window
             delta = 0.25f;
         }
 
+        // A fresh UI list every frame, so scripts describe the overlay from
+        // scratch instead of appending forever.
+        _world?.UiClear();
+
         PollKeys();
         _runner.Update(delta);
+
+        // Push the UI scripts described this frame into the native layer.
+        PushUi();
 
         // Show the player position in the title so input can be verified
         // without a debugger.
         if (Environment.GetEnvironmentVariable("SE3D_GAME_DEBUG") == "1" && _world is not null)
         {
-            var p = _world.GetPosition(_world.FindNode("PlayerController"));
+            var p = _world.GetPosition(_world.FindNode("Player"));
             Title = $"SE3D Game - W={(_keysDown.Contains("kb.W") ? 1 : 0)} " +
-                    $"ctrl=({p.X:0.0}, {p.Y:0.0}, {p.Z:0.0})";
+                    $"pos=({p.X:0.0}, {p.Y:0.0}, {p.Z:0.0}) ";
         }
         _fps = _viewport != IntPtr.Zero ? se3d_viewport_fps(_viewport) : 0f;
     }
@@ -424,6 +589,12 @@ public sealed class GameWindow : Window
         {
             se3d_viewport_destroy(_viewport);
             _viewport = IntPtr.Zero;
+        }
+
+        if (_ui != IntPtr.Zero)
+        {
+            se3d_ui_destroy(_ui);
+            _ui = IntPtr.Zero;
         }
 
         if (_scene != IntPtr.Zero)

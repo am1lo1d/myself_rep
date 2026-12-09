@@ -134,7 +134,6 @@ public static class ScriptPlayService
             Stop();
             return;
         }
-
         // Push native transforms back into the editor mirror so the hierarchy
         // and inspector show what the scripts did.
         foreach (var (nodeIndex, model) in _bindings)
@@ -176,8 +175,16 @@ public static class ScriptPlayService
         _bindings.Clear();
     }
 
-    private static string ResolveScript(string projectRoot, string relative)
+    /// <summary>
+    /// Pushes the UI scripts described this frame into the native overlay and
+    /// binds it to the viewport.
+    /// </summary>
+    public static void PushUi(IntPtr viewport, int width, int height)
     {
+        _world?.PushUi(viewport, width, height);
+    }
+
+    private static string ResolveScript(string projectRoot, string relative)    {
         if (Path.IsPathRooted(relative))
         {
             return relative;

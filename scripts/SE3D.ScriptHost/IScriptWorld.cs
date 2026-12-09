@@ -50,4 +50,10 @@ public interface IScriptWorld
     string GetName(int node);
 
     void Console(string message);
+
+    // UI: scripts describe widgets, the host forwards them to the renderer.
+    void UiLabel(float x, float y, string text, float scale, UiColor color, int align);
+    void UiPanel(float x, float y, float w, float h, UiColor color);
+    void UiBar(float x, float y, float w, float h, float value, UiColor fill, UiColor background);
+    void UiClear();
 }

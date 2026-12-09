@@ -143,4 +143,17 @@ internal sealed class FakeWorld : IScriptWorld
     public string GetName(int node) => Exists(node) ? _names[node] : string.Empty;
 
     public void Console(string message) => Messages.Add(message);
+
+    public List<(int Kind, float X, float Y, string Text)> UiItems { get; } = new();
+
+    public void UiLabel(float x, float y, string text, float scale, UiColor color, int align)
+        => UiItems.Add((0, x, y, text));
+
+    public void UiPanel(float x, float y, float w, float h, UiColor color)
+        => UiItems.Add((1, x, y, string.Empty));
+
+    public void UiBar(float x, float y, float w, float h, float value, UiColor fill, UiColor background)
+        => UiItems.Add((2, x, y, string.Empty));
+
+    public void UiClear() => UiItems.Clear();
 }

@@ -31,6 +31,8 @@
 #include <vector>
 
 #include "se3d/scene.h"
+#include "se3d/ui.h"
+#include "font.h"
 #include "mesh.h"
 
 namespace {
@@ -87,6 +89,13 @@ struct se3d_viewport {
 
     // Scene to draw. Set once at creation; nodes are snapshotted per frame.
     se3d_scene* scene = nullptr;
+
+    // UI overlay owned by the host; rendered as a 2D pass after the scene.
+    se3d_ui* ui = nullptr;
+
+    // Third person follow target, -1 disables it.
+    int   followNode = -1;
+    float followHeight = 1.0f;
     std::vector<se3d_node_snapshot> nodeCache;
     std::vector<se3d_transform> worldCache;
     std::vector<char> resolved;
@@ -167,10 +176,9 @@ void buildCameraRotation(float yaw, float pitch, float out[16]) {
 }
 
 // One shared camera setup for both the scene and the gizmo math.
-void applyCamera(float yaw, float pitch, float distance) {
-    // Orbit around a point slightly above the ground so the object sits centred.
-    const V3 target{0.0f, 1.0f, 0.0f};
-
+// The orbit target defaults to just above the origin; follow mode overrides it
+// with the tracked node so the camera trails whatever it is looking at.
+void applyCamera(float yaw, float pitch, float distance, const V3& target) {
     const float cp = std::cos(pitch);
     const V3 eye{
         target.x + distance * cp * std::sin(yaw),
@@ -606,6 +614,121 @@ void computeWorldTransform(const std::vector<se3d_node_snapshot>& nodes, int ind
     }
 }
 
+// --- UI overlay --------------------------------------------------------------
+
+void drawUiRect(float x, float y, float w, float h, const se3d_ui_color& c) {
+    glColor4f(c.r, c.g, c.b, c.a);
+    glBegin(GL_QUADS);
+    glVertex2f(x, y);
+    glVertex2f(x + w, y);
+    glVertex2f(x + w, y + h);
+    glVertex2f(x, y + h);
+    glEnd();
+}
+
+// Draws one UI item in pixel space with the top left as the origin.
+void drawUiText(float x, float y, const char* text, float scale,
+                const se3d_ui_color& color, int align) {
+    const auto* font = &se3d_gl::kGlyphWidth;
+
+    // Measure first so centring and right alignment are exact.
+    float width = 0.0f;
+    for (const char* p = text; p != nullptr && *p != '\0'; ++p) {
+        width += (se3d_gl::kGlyphWidth + se3d_gl::kGlyphSpacing) * scale;
+    }
+    (void)font;
+
+    if (align == 1) {
+        x -= width * 0.5f;
+    } else if (align == 2) {
+        x -= width;
+    }
+
+    glColor4f(color.r, color.g, color.b, color.a);
+
+    const float pixel = scale;
+
+    glBegin(GL_QUADS);
+    float cursor = x;
+    for (const char* p = text; p != nullptr && *p != '\0'; ++p) {
+        const unsigned char* columns = se3d_gl::glyphColumns(*p);
+        if (columns != nullptr) {
+            for (int col = 0; col < se3d_gl::kGlyphWidth; ++col) {
+                const unsigned char bits = columns[col];
+                for (int row = 0; row < se3d_gl::kGlyphHeight; ++row) {
+                    if ((bits & (1u << row)) == 0) {
+                        continue;
+                    }
+
+                    const float px = cursor + col * pixel;
+                    const float py = y + row * pixel;
+                    glVertex2f(px, py);
+                    glVertex2f(px + pixel, py);
+                    glVertex2f(px + pixel, py + pixel);
+                    glVertex2f(px, py + pixel);
+                }
+            }
+        }
+        cursor += (se3d_gl::kGlyphWidth + se3d_gl::kGlyphSpacing) * pixel;
+    }
+    glEnd();
+}
+
+void drawUiOverlay(se3d_ui* ui, int width, int height) {
+    if (ui == nullptr) {
+        return;
+    }
+
+    const int count = se3d_ui_count(ui);
+    if (count <= 0) {
+        return;
+    }
+
+    glViewport(0, 0, width, height);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    // Pixel space with the origin at the top left.
+    glOrtho(0.0, static_cast<double>(width), static_cast<double>(height), 0.0, -1.0, 1.0);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    for (int i = 0; i < count; ++i) {
+        const se3d_ui_item* item = se3d_ui_item_at(ui, i);
+        if (item == nullptr) {
+            continue;
+        }
+
+        switch (item->kind) {
+            case SE3D_UI_PANEL:
+                drawUiRect(item->rect.x, item->rect.y, item->rect.w, item->rect.h, item->color);
+                break;
+
+            case SE3D_UI_BAR: {
+                const float filled = item->rect.w * item->value;
+                drawUiRect(item->rect.x, item->rect.y, filled, item->rect.h, item->color);
+                break;
+            }
+
+            case SE3D_UI_LABEL:
+                drawUiText(item->rect.x, item->rect.y, item->text, item->scale,
+                           item->color, item->align);
+                break;
+
+            default:
+                break;
+        }
+    }
+
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST);
+}
+
 void drawSceneNodes(se3d_viewport* vp) {
     if (vp->scene == nullptr) {
         // No scene bound yet: keep a simple placeholder visible.
@@ -739,7 +862,16 @@ void renderFrame(se3d_viewport* vp) {
     glEnable(GL_LINE_SMOOTH);
 
     applyProjection(width, height);
-    applyCamera(yaw, pitch, distance);
+    // Orbit target: the tracked node in follow mode, otherwise just above the
+    // origin so the scene sits centred.
+    V3 cameraTarget{0.0f, 1.0f, 0.0f};
+    if (vp->followNode >= 0 && vp->scene != nullptr) {
+        se3d_transform follow{};
+        se3d_scene_get_transform(vp->scene, vp->followNode, &follow);
+        cameraTarget = V3{follow.px, follow.py + vp->followHeight, follow.pz};
+    }
+
+    applyCamera(yaw, pitch, distance, cameraTarget);
 
     // Snapshot nodes once so lighting and geometry agree for the whole frame.
     if (vp->scene != nullptr) {
@@ -814,6 +946,11 @@ void renderFrame(se3d_viewport* vp) {
 
     glDisable(GL_LIGHTING);
     drawAxisGizmo(width, height, yaw, pitch);
+
+    // UI is drawn last, on top of everything, in pixel space.
+    if (vp->ui != nullptr) {
+        drawUiOverlay(vp->ui, width, height);
+    }
 
     SwapBuffers(vp->dc);
     wglMakeCurrent(nullptr, nullptr);
@@ -1031,12 +1168,50 @@ void se3d_viewport_set_scene(se3d_viewport* vp, void* scene) {
     vp->scene = static_cast<se3d_scene*>(scene);
 }
 
-int se3d_viewport_is_ready(se3d_viewport* vp) {
-    return (vp != nullptr && vp->ready.load()) ? 1 : 0;
+void se3d_viewport_set_ui(se3d_viewport* vp, void* ui) {
+    if (vp == nullptr) {
+        return;
+    }
+    vp->ui = static_cast<se3d_ui*>(ui);
 }
 
-float se3d_viewport_fps(se3d_viewport* vp) {
-    return vp != nullptr ? vp->fps.load(std::memory_order_relaxed) : 0.0f;
+void se3d_viewport_follow(se3d_viewport* vp, void* scene, int nodeIndex,
+                          float distance, float height) {
+    if (vp == nullptr) {
+        return;
+    }
+
+    if (scene != nullptr) {
+        vp->scene = static_cast<se3d_scene*>(scene);
+    }
+
+    vp->followNode = nodeIndex;
+    vp->followHeight = height;
+
+    if (distance > 0.0f) {
+        EnterCriticalSection(&vp->lock);
+        vp->distance = distance;
+        LeaveCriticalSection(&vp->lock);
+    }
+}
+
+int se3d_viewport_is_ready(se3d_viewport* vp) {    return (vp != nullptr && vp->ready.load()) ? 1 : 0;
+}
+
+void se3d_viewport_size(se3d_viewport* vp, int* width, int* height) {
+    if (vp == nullptr) {
+        if (width != nullptr) *width = 0;
+        if (height != nullptr) *height = 0;
+        return;
+    }
+
+    EnterCriticalSection(&vp->lock);
+    if (width != nullptr) *width = vp->width;
+    if (height != nullptr) *height = vp->height;
+    LeaveCriticalSection(&vp->lock);
+}
+
+float se3d_viewport_fps(se3d_viewport* vp) {    return vp != nullptr ? vp->fps.load(std::memory_order_relaxed) : 0.0f;
 }
 
 const char* se3d_viewport_error(void) {

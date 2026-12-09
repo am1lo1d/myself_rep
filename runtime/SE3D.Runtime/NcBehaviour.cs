@@ -48,8 +48,23 @@ public interface INcHost
     float MouseDeltaX { get; }
     float MouseDeltaY { get; }
 
+    // UI: describe widgets; the renderer draws them as an overlay.
+    void UiLabel(float x, float y, string text, float scale, UiColor color, int align);
+    void UiPanel(float x, float y, float w, float h, UiColor color);
+    void UiBar(float x, float y, float w, float h, float value, UiColor fill, UiColor background);
+    void UiClear();
+
     float DeltaTime { get; }
     float Time { get; }
+}
+
+/// <summary>RGBA colour for the UI layer.</summary>
+public readonly record struct UiColor(float R, float G, float B, float A)
+{
+    public static UiColor White => new(1f, 1f, 1f, 1f);
+    public static UiColor Black => new(0f, 0f, 0f, 1f);
+
+    public static UiColor Of(float r, float g, float b, float a = 1f) => new(r, g, b, a);
 }
 
 /// <summary>
@@ -104,6 +119,32 @@ public abstract class NcBehaviour
     /// <summary>Grab / release the mouse for look-around scripts.</summary>
     protected void InputStartGrab() => Host.GrabMouse(true);
     protected void InputStopGrab() => Host.GrabMouse(false);
+
+    // --- UI helpers available to nc ---------------------------------------
+
+    /// <summary>Namespace nc reaches as <c>ui.label(...)</c>.</summary>
+    protected UiNamespace ui => new(this);
+
+    protected sealed class UiNamespace
+    {
+        private readonly NcBehaviour _owner;
+        public UiNamespace(NcBehaviour owner) => _owner = owner;
+
+        public void label(float x, float y, string text, float scale, UiColor color)
+            => _owner.Host.UiLabel(x, y, text, scale, color, 0);
+
+        public void label_center(float x, float y, string text, float scale, UiColor color)
+            => _owner.Host.UiLabel(x, y, text, scale, color, 1);
+
+        public void panel(float x, float y, float w, float h, UiColor color)
+            => _owner.Host.UiPanel(x, y, w, h, color);
+
+        public void bar(float x, float y, float w, float h, float value,
+            UiColor fill, UiColor background)
+            => _owner.Host.UiBar(x, y, w, h, value, fill, background);
+
+        public void clear() => _owner.Host.UiClear();
+    }
 
     internal void Awake() => OnNcAwake();
 
@@ -256,4 +297,9 @@ internal sealed class NullNcHost : INcHost
     public bool InputPressed(string keyOrButton) => false;
     public bool InputReleased(string keyOrButton) => false;
     public void GrabMouse(bool grabbed) { }
+
+    public void UiLabel(float x, float y, string text, float scale, UiColor color, int align) { }
+    public void UiPanel(float x, float y, float w, float h, UiColor color) { }
+    public void UiBar(float x, float y, float w, float h, float value, UiColor fill, UiColor background) { }
+    public void UiClear() { }
 }

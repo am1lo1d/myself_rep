@@ -187,6 +187,15 @@ public partial class MainWindow : Window
             }
 
             ScriptPlayService.Update(delta);
+
+            // Forward scripted UI to the viewport overlay.
+            if (ViewportHostControl.IsNativeRunning)
+            {
+                ScriptPlayService.PushUi(
+                    ViewportHostControl.ViewportHandle,
+                    (int)ViewportHostControl.ActualWidth,
+                    (int)ViewportHostControl.ActualHeight);
+            }
         };
 
         _scriptTimer.Start();

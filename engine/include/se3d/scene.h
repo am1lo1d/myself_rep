@@ -172,7 +172,6 @@ SE3D_API const char* se3d_scene_error(void);
 
 // Renderer helper: copy node snapshots under the scene lock.
 SE3D_API int se3d_scene_copy_nodes(se3d_scene* scene, se3d_node_snapshot* out, int capacity);
-
 #ifdef __cplusplus
 }  // extern "C"
 #endif

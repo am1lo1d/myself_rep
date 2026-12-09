@@ -92,6 +92,20 @@ public sealed class ScriptNcHost : INcHost
     public void Console(string message)
         => _world.Console(message);
 
+    // --- UI ---------------------------------------------------------------
+
+    public void UiLabel(float x, float y, string text, float scale, UiColor color, int align)
+        => _world.UiLabel(x, y, text, scale, color, align);
+
+    public void UiPanel(float x, float y, float w, float h, UiColor color)
+        => _world.UiPanel(x, y, w, h, color);
+
+    public void UiBar(float x, float y, float w, float h, float value,
+        UiColor fill, UiColor background)
+        => _world.UiBar(x, y, w, h, value, fill, background);
+
+    public void UiClear() => _world.UiClear();
+
     public void Transform(NcObject self, TransformRequest request)
     {
         var node = self.Id;

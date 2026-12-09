@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using SE3D.Editor.Services;
+using SE3D.Runtime;
 using SE3D.ScriptHost;
 
 namespace SE3D.Editor.Play;
@@ -49,6 +50,43 @@ internal sealed class NativeScriptWorld : IScriptWorld
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern int se3d_scene_duplicate_node(IntPtr scene, int index, IntPtr newName);
+
+    // --- UI layer ---------------------------------------------------------
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct UiRect
+    {
+        public float X, Y, W, H;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct UiColorNative
+    {
+        public float R, G, B, A;
+    }
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr se3d_ui_create();
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void se3d_ui_destroy(IntPtr ui);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void se3d_ui_begin(IntPtr ui, int width, int height);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void se3d_ui_label(IntPtr ui, float x, float y, IntPtr text,
+        float scale, UiColorNative color, int align);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void se3d_ui_panel(IntPtr ui, UiRect rect, UiColorNative color);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void se3d_ui_bar(IntPtr ui, UiRect rect, float value,
+        UiColorNative fill, UiColorNative background);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void se3d_viewport_set_ui(IntPtr viewport, IntPtr ui);
 
     private readonly IntPtr _scene;
 
@@ -207,6 +245,100 @@ internal sealed class NativeScriptWorld : IScriptWorld
     }
 
     public void Console(string message) => LogService.Info($"[nc] {message}");
+
+    // --- UI ---------------------------------------------------------------
+
+    private IntPtr _ui = IntPtr.Zero;
+    private readonly List<(int Kind, float X, float Y, float W, float H,
+        float Value, UiColor Color, UiColor Background, string Text, float Scale, int Align)> _items = new();
+
+    /// <summary>Native UI layer shared with the viewport.</summary>
+    public IntPtr UiHandle => _ui;
+
+    public void EnsureUi()
+    {
+        if (_ui == IntPtr.Zero)
+        {
+            _ui = se3d_ui_create();
+        }
+    }
+
+    public void AttachUi(IntPtr viewport) => se3d_viewport_set_ui(viewport, _ui);
+
+    public void UiClear() => _items.Clear();
+
+    public void UiLabel(float x, float y, string text, float scale, UiColor color, int align)
+        => _items.Add((0, x, y, 0, 0, 0, color, UiColor.Black, text, scale, align));
+
+    public void UiPanel(float x, float y, float w, float h, UiColor color)
+        => _items.Add((1, x, y, w, h, 0, color, UiColor.Black, string.Empty, 1f, 0));
+
+    public void UiBar(float x, float y, float w, float h, float value,
+        UiColor fill, UiColor background)
+        => _items.Add((2, x, y, w, h, value, fill, background, string.Empty, 1f, 0));
+
+    /// <summary>Pushes collected widgets into the native overlay.</summary>
+    public void PushUi(IntPtr viewport, int width, int height)
+    {
+        EnsureUi();
+        if (_ui == IntPtr.Zero)
+        {
+            return;
+        }
+
+        se3d_viewport_set_ui(viewport, _ui);
+        se3d_ui_begin(_ui, width, height);
+
+        foreach (var item in _items)
+        {
+            var color = new UiColorNative
+            {
+                R = item.Color.R, G = item.Color.G, B = item.Color.B, A = item.Color.A,
+            };
+
+            switch (item.Kind)
+            {
+                case 0:
+                {
+                    var ptr = Marshal.StringToHGlobalAnsi(item.Text ?? string.Empty);
+                    try
+                    {
+                        se3d_ui_label(_ui, item.X, item.Y, ptr, item.Scale, color, item.Align);
+                    }
+                    finally
+                    {
+                        Marshal.FreeHGlobal(ptr);
+                    }
+                    break;
+                }
+
+                case 1:
+                    se3d_ui_panel(_ui, new UiRect { X = item.X, Y = item.Y, W = item.W, H = item.H }, color);
+                    break;
+
+                case 2:
+                {
+                    var background = new UiColorNative
+                    {
+                        R = item.Background.R, G = item.Background.G,
+                        B = item.Background.B, A = item.Background.A,
+                    };
+                    se3d_ui_bar(_ui, new UiRect { X = item.X, Y = item.Y, W = item.W, H = item.H },
+                        item.Value, color, background);
+                    break;
+                }
+            }
+        }
+    }
+
+    public void DestroyUi()
+    {
+        if (_ui != IntPtr.Zero)
+        {
+            se3d_ui_destroy(_ui);
+            _ui = IntPtr.Zero;
+        }
+    }
 
     /// <summary>Raised so the editor can refresh its mirror after script edits.</summary>
     public event Action<int>? SceneTouched;

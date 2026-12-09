@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using SE3D.Runtime;
 using SE3D.ScriptHost;
 
 namespace SE3D.Player;
@@ -211,4 +212,26 @@ internal sealed class GameWorld : IScriptWorld
     }
 
     public void Console(string message) => System.Console.WriteLine($"[game] {message}");
+
+    // --- UI ---------------------------------------------------------------
+
+    private readonly List<(int Kind, float X, float Y, float W, float H,
+        float Value, UiColor Color, UiColor Background, string Text, float Scale, int Align)> _ui = new();
+
+    /// <summary>Widgets requested by scripts this frame.</summary>
+    public IReadOnlyList<(int Kind, float X, float Y, float W, float H,
+        float Value, UiColor Color, UiColor Background, string Text, float Scale, int Align)>
+        UiItems => _ui;
+
+    public void UiClear() => _ui.Clear();
+
+    public void UiLabel(float x, float y, string text, float scale, UiColor color, int align)
+        => _ui.Add((0, x, y, 0, 0, 0, color, UiColor.Black, text, scale, align));
+
+    public void UiPanel(float x, float y, float w, float h, UiColor color)
+        => _ui.Add((1, x, y, w, h, 0, color, UiColor.Black, string.Empty, 1f, 0));
+
+    public void UiBar(float x, float y, float w, float h, float value,
+        UiColor fill, UiColor background)
+        => _ui.Add((2, x, y, w, h, value, fill, background, string.Empty, 1f, 0));
 }

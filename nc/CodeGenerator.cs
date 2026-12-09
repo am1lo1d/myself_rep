@@ -647,7 +647,7 @@ public sealed class CodeGenerator
             "up" => "Directions.Up",
             "down" => "Directions.Down",
             // Namespaces and enums are first-class in generated code.
-            "kb" or "mouse" or "tag" or "input" or "anim" or "sound" or "time" => name,
+            "kb" or "mouse" or "tag" or "input" or "anim" or "sound" or "time" or "ui" => name,
             _ => $"Obj(\"{Escape(name)}\")",
         };
     }
@@ -686,6 +686,7 @@ public sealed class CodeGenerator
                 "scale" => $"Scale.Call({arguments})",
                 "vec" => $"Vec.Call({arguments})",
                 "color" => $"Color.Call({arguments})",
+                "rgba" => $"UiColor.Of({arguments})",
                 "rand" => $"Rand({arguments})",
                 "chance" => $"Chance({arguments})",
                 "exists" => $"Exists({arguments})",
